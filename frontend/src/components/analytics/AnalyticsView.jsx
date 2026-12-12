@@ -55,6 +55,11 @@ export default function AnalyticsView({
 
       {data && kpis && (
         <div ref={reportRef} className="space-y-4 bg-bg p-1">
+          <p className="text-xs text-muted">
+            Report period: {data.range?.from} to {data.range?.to}
+            {" · "}Filters: {data.filters || "All departments"}
+            {" · "}Timezone: {data.timezone || "UTC"}
+          </p>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
             <StatCard label="Received" value={kpis.received} />
             <StatCard label="Routed" value={kpis.routed} />

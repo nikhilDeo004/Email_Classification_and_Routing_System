@@ -6,6 +6,7 @@ import { authApi } from "@/api/endpoints";
 import { errorMessage } from "@/api/client";
 import { Brand } from "@/components/common/Logo";
 import { Button, Input } from "@/components/ui/ui";
+import { emailValidationError } from "@/lib/emailValidation";
 
 
 function Shell({ title, children }) {
@@ -48,9 +49,12 @@ export function ForgotPassword() {
           <Input
             label="Email"
             type="email"
+            maxLength={250}
+            autoComplete="email"
             value={email}
             onChange={(event) => setEmail(event.target.value)}
             required
+            error={email ? emailValidationError(email) : undefined}
           />
           <Button type="submit" className="w-full">
             Send reset link
@@ -94,9 +98,11 @@ export function ResetPassword() {
         <Input
           label="New password"
           type="password"
+          minLength={8}
+          maxLength={32}
           value={password}
           onChange={(event) => setPassword(event.target.value)}
-          hint="At least 8 characters, with a letter and a number."
+          hint="Use 8 to 32 characters, including a letter and a number."
           required
         />
         <Button type="submit" className="w-full">

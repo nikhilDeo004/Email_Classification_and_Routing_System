@@ -2,7 +2,7 @@ import re
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -18,10 +18,13 @@ from app.models.mail import AnalysisJob, EmailLog, MailFeedback
 from app.models.notify import Notification
 from app.models.system import AuditLog, ContactMessage, ErrorLog, LlmUsageLog
 from app.models.user import User
+from app.schemas.email import EmailAddress250
+from app.schemas.names import Name100
 from app.services import approval_service
 from app.services import error_log_service as es
 from app.services import table_export
 from app.services import auth_service
+from app.services import client_service as cs
 from app.services import analytics_service as an
 from app.services import profile_service as ps
 from app.services import settings_service as ss
@@ -80,6 +83,16 @@ def access(
     db: Session = Depends(get_db),
 ):
     return approval_service.set_client_access(db, admin, cid, body.status)
+
+
+@router.delete("/clients/{cid}", status_code=204)
+def remove_client(
+    cid: int,
+    admin: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    cs.remove_client(db, admin, cid)
+    return None
 
 
 ADMIN = Scope(role="Admin")
@@ -666,14 +679,20 @@ def export_error_logs(
     db: Session = Depends(get_db),
 ):
     """Download today's and yesterday's error logs as CSV or Excel."""
-    summary, logs = es.export_frames(db, client_id, source)
-    first_day, today = es.kept_days()
+    export_time = utcnow()
+    summary, logs = es.export_frames(db, client_id, source, export_time)
+    first_day, today = es.kept_days(export_time)
+    filters = [f"Source: {source}" if source else "", f"Client: #{client_id}" if client_id else ""]
+    shown = "; ".join(item for item in filters if item) or "All sources and clients"
+    metadata = [
+        ("Date range", f"{first_day:%d %b %Y} to {today:%d %b %Y}"),
+        ("Filters", shown),
+        ("Timezone", es.PLATFORM_TZ),
+    ]
 
     if format == "csv":
-        data = table_export.to_csv(logs)
+        data = table_export.to_csv(logs, metadata)
     else:
-        filters = [f"source: {source}" if source else "", f"client #{client_id}" if client_id else ""]
-        shown = ", ".join(item for item in filters if item) or "all sources and clients"
         data = table_export.to_xlsx(
             [("Summary", summary), ("Error logs", logs)],
             title="HopMail error logs",
@@ -841,9 +860,9 @@ def admin_users(db: Session = Depends(get_db)):
 
 
 class NewAdminIn(BaseModel):
-    name: str = Field(min_length=2, max_length=100)
-    email: EmailStr
-    password: str = Field(min_length=8)
+    name: Name100
+    email: EmailAddress250
+    password: str = Field(min_length=8, max_length=32)
 
     @field_validator("password")
     @classmethod

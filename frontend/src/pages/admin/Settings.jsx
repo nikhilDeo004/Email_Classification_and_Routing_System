@@ -8,6 +8,8 @@ import { PageHeader } from "@/components/common/common";
 import { Button, Card, ErrorBox, Input, Select, Spinner } from "@/components/ui/ui";
 import { useAuth } from "@/context/AuthContext";
 import ThemePreferenceCard from "@/components/common/ThemePreferenceCard";
+import { emailValidationError } from "@/lib/emailValidation";
+import { nameValidationError } from "@/lib/nameValidation";
 
 const SETTINGS_FIELDS = [
   {
@@ -212,6 +214,13 @@ export default function AdminSettings() {
   function handleAddAdmin(event) {
     event.preventDefault();
 
+    const nameError = nameValidationError(adminForm.name, { maxLength: 100 });
+    const validationError = emailValidationError(adminForm.email);
+    if (nameError || validationError) {
+      toast.error(nameError || validationError);
+      return;
+    }
+
     addAdminMutation.mutate({
       name: adminForm.name.trim(),
       email: adminForm.email.trim().toLowerCase(),
@@ -239,11 +248,12 @@ export default function AdminSettings() {
 
     if (
       passwordForm.new_password.length < 8 ||
+      passwordForm.new_password.length > 32 ||
       !/[A-Za-z]/.test(passwordForm.new_password) ||
       !/\d/.test(passwordForm.new_password)
     ) {
       toast.error(
-        "New password must be at least 8 characters and include a letter and a number",
+        "New password must be 8 to 32 characters and include a letter and a number",
       );
       return;
     }
@@ -400,12 +410,18 @@ export default function AdminSettings() {
                 name: event.target.value,
               }))
             }
+            error={
+              adminForm.name
+                ? nameValidationError(adminForm.name, { maxLength: 100 })
+                : undefined
+            }
           />
 
           <Input
             label="Email"
             type="email"
             required
+            maxLength={250}
             autoComplete="email"
             value={adminForm.email}
             onChange={(event) =>
@@ -414,6 +430,11 @@ export default function AdminSettings() {
                 email: event.target.value,
               }))
             }
+            error={
+              adminForm.email
+                ? emailValidationError(adminForm.email)
+                : undefined
+            }
           />
 
           <Input
@@ -421,6 +442,7 @@ export default function AdminSettings() {
             type="password"
             required
             minLength={8}
+            maxLength={32}
             autoComplete="new-password"
             value={adminForm.password}
             onChange={(event) =>
@@ -498,6 +520,7 @@ export default function AdminSettings() {
             type="password"
             required
             minLength={8}
+            maxLength={32}
             autoComplete="new-password"
             value={passwordForm.new_password}
             onChange={(event) =>
@@ -513,6 +536,7 @@ export default function AdminSettings() {
             type="password"
             required
             minLength={8}
+            maxLength={32}
             autoComplete="new-password"
             value={passwordForm.confirm_password}
             onChange={(event) =>

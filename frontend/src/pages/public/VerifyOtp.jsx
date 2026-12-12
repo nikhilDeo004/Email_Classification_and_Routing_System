@@ -6,6 +6,7 @@ import { authApi } from "@/api/endpoints";
 import { errorMessage } from "@/api/client";
 import { Brand } from "@/components/common/Logo";
 import { Button, Input } from "@/components/ui/ui";
+import { emailValidationError } from "@/lib/emailValidation";
 
 
 export default function VerifyOtp() {
@@ -35,6 +36,12 @@ export default function VerifyOtp() {
   };
 
   const resend = async () => {
+    const validationError = emailValidationError(email);
+    if (validationError) {
+      toast.error(validationError);
+      return;
+    }
+
     try {
       await authApi.resendOtp({ email: email.trim().toLowerCase() });
       toast.success("A new code was sent.");
@@ -59,8 +66,12 @@ export default function VerifyOtp() {
         <Input
           label="Email"
           type="email"
+          required
+          maxLength={250}
+          autoComplete="email"
           value={email}
           onChange={(event) => setEmail(event.target.value)}
+          error={email ? emailValidationError(email) : undefined}
         />
 
         <Input

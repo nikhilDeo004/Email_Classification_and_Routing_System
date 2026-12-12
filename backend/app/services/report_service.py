@@ -42,11 +42,11 @@ def tidy(df: pd.DataFrame) -> pd.DataFrame:
     return df[list(COLUMNS)].rename(columns=COLUMNS)
 
 
-def to_csv(df: pd.DataFrame) -> bytes:
-    return table_export.to_csv(tidy(df))
+def to_csv(df: pd.DataFrame, metadata=None) -> bytes:
+    return table_export.to_csv(tidy(df), metadata)
 
 
-def to_xlsx(df: pd.DataFrame) -> bytes:
+def to_xlsx(df: pd.DataFrame, subtitle: str = "Summary") -> bytes:
     summary = an.kpis(df)
     return table_export.to_xlsx(
         [
@@ -54,7 +54,7 @@ def to_xlsx(df: pd.DataFrame) -> bytes:
             ("Mails", tidy(df)),
         ],
         title="HopMail report",
-        subtitle="Summary",
+        subtitle=subtitle,
     )
 
 

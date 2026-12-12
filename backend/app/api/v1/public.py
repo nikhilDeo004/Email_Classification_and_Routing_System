@@ -1,12 +1,14 @@
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.limiter import limiter
 from app.db.session import get_db
 from app.models.system import ContactMessage
+from app.schemas.email import EmailAddress250
+from app.schemas.names import Name100
 from app.services.notification_service import admins, notify
 
 
@@ -14,8 +16,8 @@ router = APIRouter(prefix="/public", tags=["public"])
 
 
 class ContactIn(BaseModel):
-    name: str = Field(min_length=2, max_length=100)
-    email: EmailStr
+    name: Name100
+    email: EmailAddress250
     message: str = Field(min_length=5, max_length=2000)
     kind: Literal["contact", "newsletter"] = "contact"
 
@@ -32,7 +34,7 @@ def contact(
     item = ContactMessage(
         kind=body.kind,
         name=body.name.strip(),
-        email=str(body.email).strip(),
+        email=str(body.email).strip().lower(),
         message=body.message.strip(),
     )
     db.add(item)

@@ -312,7 +312,7 @@ export default function Settings() {
         <div>
           <h2 className="font-medium">Change password</h2>
           <p className="text-sm text-muted">
-            Use at least 8 characters, including a letter and a number.
+            Use 8 to 32 characters, including a letter and a number.
           </p>
         </div>
 
@@ -331,6 +331,7 @@ export default function Settings() {
             type="password"
             autoComplete="new-password"
             minLength={8}
+            maxLength={32}
             value={newPassword}
             onChange={(event) => setNewPassword(event.target.value)}
             required

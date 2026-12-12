@@ -10,11 +10,19 @@ import { Button, Input } from "@/components/ui/ui";
 import AuthExperience from "@/components/common/AuthExperience";
 import { homeFor, useAuth } from "@/context/AuthContext";
 import Logo, { Wordmark } from "@/components/common/Logo";
+import { emailValidationError } from "@/lib/emailValidation";
 
 
 const schema = z.object({
-  email: z.string().email("Enter a valid email"),
-  password: z.string().min(1, "Enter your password"),
+  email: z
+    .string()
+    .trim()
+    .max(250, "Email must be 250 characters or fewer")
+    .refine((value) => !emailValidationError(value), "Enter a valid email"),
+  password: z
+    .string()
+    .min(1, "Enter your password")
+    .max(32, "Maximum 32 characters"),
 });
 
 
@@ -28,7 +36,7 @@ export default function SignIn() {
     register,
     handleSubmit,
     formState: { errors },
-  } = useForm({ resolver: zodResolver(schema) });
+  } = useForm({ resolver: zodResolver(schema), mode: "onChange" });
 
   const onSubmit = async (values) => {
     const startedAt = Date.now();
@@ -76,16 +84,28 @@ export default function SignIn() {
         <h1 className="text-center text-xl font-semibold">Sign in</h1>
 
         <Input
-          label="Email"
+          label={
+            <>
+              Email <span className="text-red-500" aria-hidden="true">*</span>
+            </>
+          }
           type="email"
+          required
+          maxLength={250}
           autoComplete="email"
           {...register("email")}
           error={errors.email?.message}
         />
 
         <Input
-          label="Password"
+          label={
+            <>
+              Password <span className="text-red-500" aria-hidden="true">*</span>
+            </>
+          }
           type="password"
+          required
+          maxLength={32}
           autoComplete="current-password"
           {...register("password")}
           error={errors.password?.message}

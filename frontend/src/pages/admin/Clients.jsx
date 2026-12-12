@@ -2,15 +2,17 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import toast from "react-hot-toast";
+import { Trash2 } from "lucide-react";
 
 import { adminApi } from "@/api/endpoints";
 import { PageHeader } from "@/components/common/common";
-import { Button, Card, ErrorBox, Spinner } from "@/components/ui/ui";
+import { Button, Card, ErrorBox, Modal, Spinner } from "@/components/ui/ui";
 
 export default function AdminClients() {
   const location = useLocation();
   const queryClient = useQueryClient();
   const [statusChanges, setStatusChanges] = useState({});
+  const [clientToRemove, setClientToRemove] = useState(null);
 
   const clientsQuery = useQuery({
     queryKey: ["admin-clients"],
@@ -30,6 +32,7 @@ export default function AdminClients() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["admin-clients"] }),
         queryClient.invalidateQueries({ queryKey: ["admin-dashboard"] }),
+        queryClient.invalidateQueries({ queryKey: ["admin-requests"] }),
       ]);
 
       toast.success("Client access updated");
@@ -41,10 +44,29 @@ export default function AdminClients() {
     },
   });
 
+  const removeMutation = useMutation({
+    mutationFn: (clientId) => adminApi.removeClient(clientId),
+    onSuccess: async () => {
+      setClientToRemove(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin-clients"] }),
+        queryClient.invalidateQueries({ queryKey: ["admin-dashboard"] }),
+      ]);
+      toast.success("Client removed");
+    },
+    onError: (error) => {
+      toast.error(error.response?.data?.detail || "Could not remove client");
+    },
+  });
+
   const response = clientsQuery.data;
   const clients = Array.isArray(response)
     ? response
     : response?.clients ?? response?.items ?? [];
+
+  const closeRemoveDialog = () => {
+    if (!removeMutation.isPending) setClientToRemove(null);
+  };
 
   useEffect(() => {
     if (!location.hash || !clients.length) return;
@@ -107,9 +129,8 @@ export default function AdminClients() {
 
                 <div className="flex items-center gap-2">
                   <select
-                    className="rounded-md border border-border bg-bg px-3 py-2 text-sm text-text"
+                    className="rounded-md border border-border bg-bg px-3 py-2 text-sm text-text focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
                     value={currentStatus}
-                    disabled={isPending}
                     onChange={(event) =>
                       setStatusChanges((current) => ({
                         ...current,
@@ -124,7 +145,7 @@ export default function AdminClients() {
                       </option>
                     )}
                     <option value="Active">Active</option>
-                    <option value="Suspended">Suspended</option>
+                    {!isPending && <option value="Suspended">Suspended</option>}
                     <option value="Denied">Denied</option>
                   </select>
 
@@ -132,7 +153,6 @@ export default function AdminClients() {
                     type="button"
                     loading={accessMutation.isPending}
                     disabled={
-                      isPending ||
                       !client.id ||
                       currentStatus === client.status
                     }
@@ -145,12 +165,76 @@ export default function AdminClients() {
                   >
                     Save
                   </Button>
+                  <Button
+                    type="button"
+                    variant="danger"
+                    className="bg-red-100 text-red-700 hover:bg-red-600 hover:text-white dark:bg-red-500/15 dark:text-red-300 dark:hover:bg-red-700 dark:hover:text-white"
+                    loading={removeMutation.isPending}
+                    disabled={!client.id || removeMutation.isPending}
+                    onClick={() => {
+                      removeMutation.reset();
+                      setClientToRemove(client);
+                    }}
+                  >
+                    Remove
+                  </Button>
                 </div>
               </Card>
             );
           })}
         </div>
       )}
+
+      <Modal
+        open={Boolean(clientToRemove)}
+        onClose={closeRemoveDialog}
+        title="Confirm Remove"
+      >
+        <div className="space-y-5">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300">
+              <Trash2 className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div className="space-y-1">
+              <p className="font-medium text-text">
+                Remove {clientToRemove?.company_name || "this client"}?
+              </p>
+              <p className="text-sm text-muted">
+                This permanently deletes the client’s account, mail, settings,
+                and user accounts. This action can’t be undone.
+              </p>
+              {clientToRemove?.main_mail && (
+                <p className="pt-1 text-sm text-muted">
+                  {clientToRemove.main_mail}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <ErrorBox error={removeMutation.error} />
+
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={removeMutation.isPending}
+              onClick={closeRemoveDialog}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              className="bg-red-100 text-red-700 hover:bg-red-600 hover:text-white dark:bg-red-500/15 dark:text-red-300 dark:hover:bg-red-700 dark:hover:text-white"
+              loading={removeMutation.isPending}
+              disabled={!clientToRemove?.id}
+              onClick={() => removeMutation.mutate(clientToRemove.id)}
+            >
+              Remove client
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

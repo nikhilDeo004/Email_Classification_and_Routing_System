@@ -41,7 +41,7 @@ class EmailLog(Base):
     gmail_thread_id: Mapped[str | None] = mapped_column(String(40))
     forwarded_message_id: Mapped[str | None] = mapped_column(String(255))
     subject: Mapped[str | None] = mapped_column(String(255))
-    sender: Mapped[str | None] = mapped_column(String(150))
+    sender: Mapped[str | None] = mapped_column(String(250))
     sender_name: Mapped[str | None] = mapped_column(String(150))
     has_attachments: Mapped[bool] = mapped_column(Boolean, default=False)
     received_at: Mapped[datetime | None] = mapped_column(DateTime)

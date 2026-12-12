@@ -11,6 +11,14 @@ import { HopMark } from "@/components/common/Logo";
 import { WatchButton } from "@/components/common/VideoPlayer";
 import { Button, Card, Input, Spinner, Textarea } from "@/components/ui/ui";
 import { useAuth } from "@/context/AuthContext";
+import { emailValidationError, isValidEmail } from "@/lib/emailValidation";
+import { isValidName, nameValidationError } from "@/lib/nameValidation";
+import {
+  keepWithinRoutingKeywordLimit,
+  MAX_ROUTING_KEYWORDS,
+  routingKeywordCount,
+  splitRoutingKeywords,
+} from "@/lib/routingKeywords";
 import { VIDEOS } from "@/lib/videos";
 
 
@@ -27,6 +35,7 @@ export default function SetupForm() {
   const [justConnected, setJustConnected] = useState(false);
   const [general, setGeneral] = useState("");
   const [departments, setDepartments] = useState([{ ...EMPTY_DEPT }]);
+  const [touchedEmails, setTouchedEmails] = useState({});
   const [profile, setProfile] = useState(null);
   const [agree, setAgree] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -119,11 +128,11 @@ export default function SetupForm() {
     departments.length > 0 &&
     departments.every(
       (department) =>
-        department.name.trim().length >= 2 &&
-        /^\S+@\S+\.\S+$/.test(department.dept_mail),
+        isValidName(department.name, { maxLength: 32 }) &&
+        isValidEmail(department.dept_mail, { maxLength: 250 }),
     );
 
-  const generalValid = /^\S+@\S+\.\S+$/.test(general);
+  const generalValid = isValidEmail(general, { maxLength: 250 });
 
   const send = async () => {
     setBusy(true);
@@ -137,10 +146,9 @@ export default function SetupForm() {
           name: department.name.trim(),
           description: department.description,
           dept_mail: department.dept_mail,
-          routing_keywords: (department.routing_keywords_text || "")
-            .split(/[\n,]/)
-            .map((term) => term.trim())
-            .filter(Boolean),
+          routing_keywords: splitRoutingKeywords(
+            department.routing_keywords_text || "",
+          ),
         })),
         profile,
         agree,
@@ -197,8 +205,19 @@ export default function SetupForm() {
           <Input
             label="General mailbox"
             type="email"
+            required
+            maxLength={250}
+            autoComplete="email"
             value={general}
             onChange={(event) => setGeneral(event.target.value)}
+            onBlur={() =>
+              setTouchedEmails((current) => ({ ...current, general: true }))
+            }
+            error={
+              touchedEmails.general || general
+                ? emailValidationError(general)
+                : undefined
+            }
             hint="Mail the AI is unsure about goes here for manual review."
           />
 
@@ -243,18 +262,40 @@ export default function SetupForm() {
               <div className="grid gap-3 md:grid-cols-2">
                 <Input
                   label="Department name"
+                  required
+                  minLength={2}
+                  maxLength={32}
                   value={department.name}
                   onChange={(event) =>
                     setDepartment(index, "name", event.target.value)
+                  }
+                  error={
+                    department.name
+                      ? nameValidationError(department.name, { maxLength: 32 })
+                      : undefined
                   }
                   placeholder="Sales"
                 />
                 <Input
                   label="Department mail ID"
                   type="email"
+                  required
+                  maxLength={250}
+                  autoComplete="email"
                   value={department.dept_mail}
                   onChange={(event) =>
                     setDepartment(index, "dept_mail", event.target.value)
+                  }
+                  onBlur={() =>
+                    setTouchedEmails((current) => ({
+                      ...current,
+                      [`department-${index}`]: true,
+                    }))
+                  }
+                  error={
+                    touchedEmails[`department-${index}`] || department.dept_mail
+                      ? emailValidationError(department.dept_mail)
+                      : undefined
                   }
                   placeholder="sales@company.com"
                 />
@@ -271,10 +312,43 @@ export default function SetupForm() {
               />
 
               <Textarea
-                label="Exact phrases for this department (optional; one per line)"
+                label={
+                  <span className="flex items-center justify-between gap-3">
+                    <span>Exact phrases for this department (optional; one per line)</span>
+                    <span
+                      className={
+                        routingKeywordCount(department.routing_keywords_text) >=
+                        MAX_ROUTING_KEYWORDS
+                          ? "shrink-0 text-xs font-medium text-red-500"
+                          : "shrink-0 text-xs text-muted"
+                      }
+                    >
+                      {routingKeywordCount(department.routing_keywords_text) >=
+                      MAX_ROUTING_KEYWORDS
+                        ? "Limit reached"
+                        : `${routingKeywordCount(department.routing_keywords_text)}/${MAX_ROUTING_KEYWORDS}`}
+                    </span>
+                  </span>
+                }
                 value={department.routing_keywords_text || ""}
+                onKeyDown={(event) => {
+                  if (
+                    routingKeywordCount(department.routing_keywords_text) >=
+                      MAX_ROUTING_KEYWORDS &&
+                    (event.key === "Enter" || event.key === ",")
+                  ) {
+                    event.preventDefault();
+                  }
+                }}
                 onChange={(event) =>
-                  setDepartment(index, "routing_keywords_text", event.target.value)
+                  setDepartment(
+                    index,
+                    "routing_keywords_text",
+                    keepWithinRoutingKeywordLimit(
+                      department.routing_keywords_text || "",
+                      event.target.value,
+                    ),
+                  )
                 }
                 rows={3}
                 hint="Use distinctive phrases from subjects or bodies. A unique match routes directly; overlapping rules are reviewed."

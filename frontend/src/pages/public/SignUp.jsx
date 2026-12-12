@@ -10,15 +10,32 @@ import { errorMessage } from "@/api/client";
 import { Button, Input } from "@/components/ui/ui";
 import AuthExperience from "@/components/common/AuthExperience";
 import Logo, { Wordmark } from "@/components/common/Logo";
+import { emailValidationError } from "@/lib/emailValidation";
+import { isValidName } from "@/lib/nameValidation";
 
 
 const schema = z.object({
-  name: z.string().min(2, "Enter your name"),
-  company_name: z.string().min(2, "Enter the company name"),
-  email: z.string().email("Enter a valid email"),
+  name: z
+    .string()
+    .trim()
+    .min(2, "Enter your name")
+    .max(32, "Maximum 32 characters")
+    .refine(isValidName, "Use letters and spaces only"),
+  company_name: z
+    .string()
+    .trim()
+    .min(2, "Enter the company name")
+    .max(32, "Maximum 32 characters")
+    .refine(isValidName, "Use letters and spaces only"),
+  email: z
+    .string()
+    .trim()
+    .max(250, "Email must be 250 characters or fewer")
+    .refine((value) => !emailValidationError(value), "Enter a valid email"),
   password: z
     .string()
     .min(8, "At least 8 characters")
+    .max(32, "Maximum 32 characters")
     .regex(/[A-Za-z]/, "Add a letter")
     .regex(/\d/, "Add a number"),
 });
@@ -32,7 +49,7 @@ export default function SignUp() {
     register,
     handleSubmit,
     formState: { errors },
-  } = useForm({ resolver: zodResolver(schema) });
+  } = useForm({ resolver: zodResolver(schema), mode: "onChange" });
 
   const onSubmit = async (values) => {
     const startedAt = Date.now();
@@ -71,35 +88,59 @@ export default function SignUp() {
         </h1>
 
         <p className="text-center text-xs leading-5 text-muted">
-          Use your company mailbox to sign in. Passwords need 8+ characters, including a letter and a number.
+          Use your company mailbox to sign in. Passwords need 8 to 32 characters, including a letter and a number.
         </p>
 
         <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
           <Input
-            label="Your name"
+            label={
+              <>
+                Your name <span className="text-red-500" aria-hidden="true">*</span>
+              </>
+            }
+            required
+            maxLength={32}
             autoComplete="name"
             {...register("name")}
             error={errors.name?.message}
           />
 
           <Input
-            label="Company name"
+            label={
+              <>
+                Company name <span className="text-red-500" aria-hidden="true">*</span>
+              </>
+            }
+            required
+            maxLength={32}
             autoComplete="organization"
             {...register("company_name")}
             error={errors.company_name?.message}
           />
 
           <Input
-            label="Company main mail ID"
+            label={
+              <>
+                Company main mail ID <span className="text-red-500" aria-hidden="true">*</span>
+              </>
+            }
             type="email"
+            required
+            maxLength={250}
             autoComplete="email"
             {...register("email")}
             error={errors.email?.message}
           />
 
           <Input
-            label="Password"
+            label={
+              <>
+                Password <span className="text-red-500" aria-hidden="true">*</span>
+              </>
+            }
             type="password"
+            required
+            maxLength={32}
             autoComplete="new-password"
             {...register("password")}
             error={errors.password?.message}

@@ -41,9 +41,16 @@ def spreadsheet_safe(df: pd.DataFrame) -> pd.DataFrame:
     return safe
 
 
-def to_csv(df: pd.DataFrame) -> bytes:
-    """One table as CSV (UTF-8 with BOM so Excel shows non-English text)."""
-    return spreadsheet_safe(df).to_csv(index=False).encode("utf-8-sig")
+def to_csv(df: pd.DataFrame, metadata=None) -> bytes:
+    """One table as CSV, optionally preceded by a small report-context block."""
+    body = spreadsheet_safe(df).to_csv(index=False)
+    if metadata:
+        context = pd.DataFrame(
+            [(_plain_text(str(key)), _plain_text(str(value))) for key, value in metadata],
+            columns=["Report detail", "Value"],
+        ).to_csv(index=False)
+        body = f"{context}\n{body}"
+    return body.encode("utf-8-sig")
 
 
 def to_xlsx(

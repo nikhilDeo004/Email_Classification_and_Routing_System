@@ -8,6 +8,7 @@ import { errorMessage } from "@/api/client";
 import { Brand } from "@/components/common/Logo";
 import { Button, ErrorBox, Input, Spinner } from "@/components/ui/ui";
 import { homeFor, useAuth } from "@/context/AuthContext";
+import { nameValidationError } from "@/lib/nameValidation";
 
 
 export default function AcceptInvite() {
@@ -28,6 +29,12 @@ export default function AcceptInvite() {
 
   const submit = async (event) => {
     event.preventDefault();
+
+    const nameError = nameValidationError(name, { maxLength: 32 });
+    if (nameError) {
+      toast.error(nameError);
+      return;
+    }
 
     try {
       const { data } = await authApi.acceptInvite({
@@ -80,17 +87,22 @@ export default function AcceptInvite() {
 
         <Input
           label="Your name"
+          minLength={2}
+          maxLength={32}
           value={name}
           onChange={(event) => setName(event.target.value)}
+          error={name ? nameValidationError(name, { maxLength: 32 }) : undefined}
           required
         />
 
         <Input
           label="Choose a password"
           type="password"
+          minLength={8}
+          maxLength={32}
           value={password}
           onChange={(event) => setPassword(event.target.value)}
-          hint="At least 8 characters, with a letter and a number."
+          hint="Use 8 to 32 characters, including a letter and a number."
           required
         />
 

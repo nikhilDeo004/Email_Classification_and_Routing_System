@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.core.deps import get_current_user, get_scope, require_role
 from app.core.scope import Scope
 from app.db.session import get_db
+from app.models.client import Client
 from app.models.system import ReportExport
 from app.models.user import User
 from app.services import analytics_service as an
@@ -78,13 +79,47 @@ def make_report(
         date_to,
         an._tz(db, scope, client_id),
     )
+    report_timezone = an._tz(db, scope, client_id)
+    filters = []
+    departments = an.departments_for(db, scope, client_id)
+    resolved_client_id = client_id or scope.client_id
+    if resolved_client_id is not None:
+        client = db.get(Client, resolved_client_id)
+        client_label = client.company_name if client else f"#{resolved_client_id}"
+        filters.append(f"Client: {client_label}")
+    if scope.is_dept_head:
+        department = next(
+            (item for item in departments if item.id == scope.department_id),
+            None,
+        )
+        filters.append(
+            f"Department: {department.name if department else 'assigned department'}"
+        )
+    elif department_id is not None:
+        department = next(
+            (item for item in departments if item.id == department_id),
+            None,
+        )
+        label = "General" if department_id == 0 else (
+            department.name if department else f"Department #{department_id}"
+        )
+        filters.append(f"Department: {label}")
+    else:
+        filters.append("All departments")
+    filter_text = "; ".join(filters)
+    metadata = [
+        ("Date range", f"{d1} to {d2}"),
+        ("Filters", filter_text),
+        ("Timezone", report_timezone),
+    ]
+    subtitle = f"{d1} to {d2} · {filter_text} · Timezone: {report_timezone}"
 
     if fmt == "csv":
-        data = rs.to_csv(df)
+        data = rs.to_csv(df, metadata)
     elif fmt == "xlsx":
-        data = rs.to_xlsx(df)
+        data = rs.to_xlsx(df, subtitle)
     else:
-        data = rs.to_pdf(df, "HopMail report", f"{d1} to {d2}")
+        data = rs.to_pdf(df, "HopMail report", subtitle)
 
     db.add(
         ReportExport(
@@ -95,6 +130,8 @@ def make_report(
                 "from": str(d1),
                 "to": str(d2),
                 "department_id": department_id,
+                "filters": filter_text,
+                "timezone": report_timezone,
             },
         )
     )

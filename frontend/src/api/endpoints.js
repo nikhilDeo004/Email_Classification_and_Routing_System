@@ -83,6 +83,7 @@ export const adminApi = {
   client: (id) => api.get(`/admin/clients/${id}`),
   setAccess: (id, status) =>
     api.patch(`/admin/clients/${id}/access`, { status }),
+  removeClient: (id) => api.delete(`/admin/clients/${id}`),
   analytics: (params) => api.get("/admin/analytics", { params }),
   report: (params) =>
     api.get("/admin/report", { params, responseType: "blob" }),

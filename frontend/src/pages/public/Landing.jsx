@@ -6,6 +6,8 @@ import { errorMessage } from "@/api/client";
 import { publicApi } from "@/api/endpoints";
 import ThemeToggle from "@/components/common/ThemeToggle";
 import { Button, Input, Modal, Textarea } from "@/components/ui/ui";
+import { emailValidationError } from "@/lib/emailValidation";
+import { nameValidationError } from "@/lib/nameValidation";
 import { VIDEOS, watchPath } from "@/lib/videos";
 
 import "./landing.css";
@@ -25,7 +27,6 @@ import {
 
 const SETUP_VIDEO = watchPath(VIDEOS.setup);
 const FILM_VIDEO = watchPath(VIDEOS.adFull); // the pink 2-minute ad (Videos/HopMail_Ad_v2.mp4)
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 // ---------------------------------------------------------------- shared svg
 
@@ -557,22 +558,23 @@ function FooterLink({ to, onContact, children }) {
 
 function Newsletter() {
   const [email, setEmail] = useState("");
-  const [error, setError] = useState(false);
+  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function submit(event) {
     event.preventDefault();
-    if (!EMAIL_RE.test(email.trim())) {
-      setError(true);
-      toast.error("Please enter a valid e-mail.");
+    const validationError = emailValidationError(email, { maxLength: 250 });
+    if (validationError) {
+      setError(validationError);
+      toast.error(validationError);
       return;
     }
-    setError(false);
+    setError("");
     setBusy(true);
     try {
       await publicApi.contact({
-        name: "Newsletter sign-up",
-        email: email.trim(),
+        name: "Newsletter signup",
+        email: email.trim().toLowerCase(),
         message: "Please add me to the HopMail newsletter.",
         kind: "newsletter",
       });
@@ -589,9 +591,24 @@ function Newsletter() {
     <div className="nls">
       <label className="i" htmlFor="hml-email">Subscribe to our newsletter</label>
       <form className={`nlf${error ? " err" : ""}`} onSubmit={submit} noValidate>
-        <input id="hml-email" type="email" placeholder="Your email" autoComplete="email" value={email} aria-invalid={error} onChange={(event) => setEmail(event.target.value)} />
+        <input
+          id="hml-email"
+          type="email"
+          required
+          maxLength={250}
+          placeholder="Your email"
+          autoComplete="email"
+          value={email}
+          aria-invalid={Boolean(error)}
+          onChange={(event) => {
+            const value = event.target.value;
+            setEmail(value);
+            setError(value ? emailValidationError(value, { maxLength: 250 }) : "");
+          }}
+        />
         <button type="submit" disabled={busy}>{busy ? "…" : "Subscribe"}</button>
       </form>
+      {error && <p className="mt-2 text-xs text-red-500" role="alert">{error}</p>}
     </div>
   );
 }
@@ -646,13 +663,28 @@ function ContactDialog({ open, onClose }) {
   const [form, setForm] = useState({ name: "", email: "", message: "" });
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
-  const update = (field) => (event) => setForm((value) => ({ ...value, [field]: event.target.value }));
+  const update = (field) => (event) => {
+    const value = event.target.value;
+    setForm((current) => ({ ...current, [field]: value }));
+    if (field === "email" || field === "name") {
+      setErrors((current) => ({
+        ...current,
+        [field]: value
+          ? field === "email"
+            ? emailValidationError(value, { maxLength: 250 })
+            : nameValidationError(value, { maxLength: 100 })
+          : "",
+      }));
+    }
+  };
 
   async function submit(event) {
     event.preventDefault();
     const next = {};
-    if (form.name.trim().length < 2) next.name = "Please enter your name.";
-    if (!EMAIL_RE.test(form.email.trim())) next.email = "Please enter a valid e-mail.";
+    const nameError = nameValidationError(form.name, { maxLength: 100 });
+    if (nameError) next.name = nameError;
+    const emailError = emailValidationError(form.email, { maxLength: 250 });
+    if (emailError) next.email = emailError;
     if (form.message.trim().length < 5) next.message = "Please write a short message.";
     setErrors(next);
     if (Object.keys(next).length) return;
@@ -661,7 +693,7 @@ function ContactDialog({ open, onClose }) {
     try {
       const { data } = await publicApi.contact({
         name: form.name.trim(),
-        email: form.email.trim(),
+        email: form.email.trim().toLowerCase(),
         message: form.message.trim(),
       });
       toast.success(data?.message || "Thank you. We will reply soon.");
@@ -677,8 +709,17 @@ function ContactDialog({ open, onClose }) {
   return (
     <Modal open={open} onClose={onClose} title="Talk to us">
       <form onSubmit={submit} className="space-y-3" noValidate>
-        <Input label="Your name" value={form.name} onChange={update("name")} error={errors.name} autoComplete="name" />
-        <Input label="Work e-mail" type="email" value={form.email} onChange={update("email")} error={errors.email} autoComplete="email" />
+        <Input label="Your name" required maxLength={100} value={form.name} onChange={update("name")} error={errors.name} autoComplete="name" />
+        <Input
+          label="Work e-mail"
+          type="email"
+          required
+          maxLength={250}
+          value={form.email}
+          onChange={update("email")}
+          error={errors.email}
+          autoComplete="email"
+        />
         <Textarea label="Message" value={form.message} onChange={update("message")} error={errors.message} />
         <div className="flex justify-end">
           <Button type="submit" loading={busy}>Send message</Button>

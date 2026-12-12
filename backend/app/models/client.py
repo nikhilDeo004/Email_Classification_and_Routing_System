@@ -25,8 +25,8 @@ class Client(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     company_name: Mapped[str] = mapped_column(String(150))
-    main_mail: Mapped[str] = mapped_column(String(150), unique=True)
-    general_mail: Mapped[str | None] = mapped_column(String(150))
+    main_mail: Mapped[str] = mapped_column(String(250), unique=True)
+    general_mail: Mapped[str | None] = mapped_column(String(250))
     head_user_id: Mapped[int | None] = mapped_column(Integer)  # soft link to users.id
     status: Mapped[str] = mapped_column(
         Enum(*CLIENT_STATUS, name="client_status"),
@@ -66,7 +66,7 @@ class Department(Base):
     name: Mapped[str] = mapped_column(String(60))
     description: Mapped[str | None] = mapped_column(String(500))
     routing_keywords: Mapped[list[str] | None] = mapped_column(JSON, default=list)
-    dept_mail: Mapped[str] = mapped_column(String(150))
+    dept_mail: Mapped[str] = mapped_column(String(250))
     head_user_id: Mapped[int | None] = mapped_column(Integer)  # soft link to users.id
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
@@ -81,7 +81,7 @@ class DeptHeadInvite(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"))
     department_id: Mapped[int] = mapped_column(ForeignKey("departments.id"))
-    email: Mapped[str] = mapped_column(String(150))
+    email: Mapped[str] = mapped_column(String(250))
     name: Mapped[str | None] = mapped_column(String(100))
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     status: Mapped[str] = mapped_column(

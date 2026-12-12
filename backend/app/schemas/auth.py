@@ -1,7 +1,10 @@
 import re
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, Field, field_validator
+
+from app.schemas.email import EmailAddress250
+from app.schemas.names import Name32
 
 
 def _check_password(v: str) -> str:
@@ -11,10 +14,10 @@ def _check_password(v: str) -> str:
 
 
 class SignupIn(BaseModel):
-    name: str = Field(min_length=2, max_length=100)
-    company_name: str = Field(min_length=2, max_length=150)
-    email: EmailStr
-    password: str
+    name: Name32
+    company_name: Name32
+    email: EmailAddress250
+    password: str = Field(max_length=32)
 
     @field_validator("password")
     @classmethod
@@ -23,17 +26,17 @@ class SignupIn(BaseModel):
 
 
 class VerifyOtpIn(BaseModel):
-    email: EmailStr
+    email: EmailAddress250
     code: str = Field(min_length=6, max_length=6)
 
 
 class EmailIn(BaseModel):
-    email: EmailStr
+    email: EmailAddress250
 
 
 class LoginIn(BaseModel):
-    email: EmailStr
-    password: str
+    email: EmailAddress250
+    password: str = Field(max_length=32)
 
 
 class RefreshIn(BaseModel):
@@ -45,12 +48,12 @@ class LogoutIn(BaseModel):
 
 
 class ForgotIn(BaseModel):
-    email: EmailStr
+    email: EmailAddress250
 
 
 class ResetIn(BaseModel):
     token: str
-    new_password: str
+    new_password: str = Field(max_length=32)
 
     @field_validator("new_password")
     @classmethod
@@ -60,7 +63,7 @@ class ResetIn(BaseModel):
 
 class ChangePasswordIn(BaseModel):
     old_password: str
-    new_password: str
+    new_password: str = Field(max_length=32)
 
     @field_validator("new_password")
     @classmethod
@@ -70,8 +73,8 @@ class ChangePasswordIn(BaseModel):
 
 class AcceptInviteIn(BaseModel):
     token: str
-    name: str = Field(min_length=2, max_length=100)
-    password: str
+    name: Name32
+    password: str = Field(max_length=32)
 
     @field_validator("password")
     @classmethod

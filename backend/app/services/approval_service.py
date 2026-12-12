@@ -120,12 +120,21 @@ def set_client_access(
     if not client:
         raise HTTPException(404, "Client not found")
 
-    # A pending company must be decided through its access request, so the
-    # request is updated too and the mailbox rule in decide() applies.
+    # Pending clients use the same workflow as Access requests.
     if client.status == "Pending":
-        raise HTTPException(
-            409, "Approve or reject this company from Access requests"
+        if status == "Suspended":
+            raise HTTPException(
+                422, "A pending client can only be activated or denied"
+            )
+        request = db.scalar(
+            select(AccessRequest).where(
+                AccessRequest.client_id == client_id,
+                AccessRequest.status == "Pending",
+            )
         )
+        if request is None:
+            raise HTTPException(409, "No pending access request was found")
+        return decide(db, request.id, admin, status == "Active", None)
     if status == "Active" and not client.mail_token_enc:
         raise HTTPException(
             409, "The client has not connected the mailbox yet"

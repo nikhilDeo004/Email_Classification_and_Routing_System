@@ -1,9 +1,12 @@
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, Field, field_validator
+
+from app.schemas.email import EmailAddress250
+from app.schemas.names import Name32, Name120
 
 
 class InviteIn(BaseModel):
-    email: EmailStr
-    name: str | None = Field(default=None, max_length=120)
+    email: EmailAddress250
+    name: Name120 | None = None
     department_id: int = Field(ge=1)
 
 
@@ -13,12 +16,12 @@ class HeadUpdateIn(BaseModel):
 
 
 class CreateDepartmentInviteIn(BaseModel):
-    name: str = Field(min_length=2, max_length=60)
+    name: Name32
     description: str | None = Field(default=None, max_length=500)
-    dept_mail: EmailStr
-    head_email: EmailStr
-    head_name: str | None = Field(default=None, max_length=120)
-    routing_keywords: list[str] = Field(default_factory=list, max_length=30)
+    dept_mail: EmailAddress250
+    head_email: EmailAddress250
+    head_name: Name120 | None = None
+    routing_keywords: list[str] = Field(default_factory=list, max_length=50)
 
     @field_validator("routing_keywords")
     @classmethod

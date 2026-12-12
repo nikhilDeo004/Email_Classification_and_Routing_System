@@ -1,5 +1,7 @@
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, Field, field_validator
 
+from app.schemas.email import EmailAddress250
+from app.schemas.names import Name32
 from app.schemas.profile import ProfileIn
 
 # The worker reads mail only through the Gmail API (worker/ai/poller.py), so
@@ -16,10 +18,10 @@ def _gmail_only(value: str) -> str:
 
 class DeptIn(BaseModel):
     id: int | None = None
-    name: str = Field(min_length=2, max_length=60)
+    name: Name32
     description: str | None = Field(default=None, max_length=500)
-    dept_mail: EmailStr
-    routing_keywords: list[str] = Field(default_factory=list, max_length=30)
+    dept_mail: EmailAddress250
+    routing_keywords: list[str] = Field(default_factory=list, max_length=50)
 
     @field_validator("routing_keywords")
     @classmethod
@@ -31,7 +33,7 @@ class DeptIn(BaseModel):
 
 
 class SetupIn(BaseModel):
-    general_mail: EmailStr
+    general_mail: EmailAddress250
     departments: list[DeptIn] = Field(min_length=1, max_length=20)
     mail_provider: str = "gmail_oauth"
     profile: ProfileIn | None = None
@@ -59,8 +61,8 @@ class SetupIn(BaseModel):
 
 
 class ClientUpdateIn(BaseModel):
-    company_name: str | None = Field(default=None, min_length=2, max_length=150)
-    general_mail: EmailStr | None = None
+    company_name: Name32 | None = None
+    general_mail: EmailAddress250 | None = None
     timezone: str | None = Field(default=None, max_length=50)
 
 

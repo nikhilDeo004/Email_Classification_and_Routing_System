@@ -1,13 +1,109 @@
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.client import AccessRequest, Client, Department, DeptHeadInvite
-from app.models.user import User
+from app.models.mail import AnalysisJob, EmailLog, EmailUserState, MailFeedback
+from app.models.notify import Notification, NotificationPrefs
+from app.models.profile import ClassificationProfile, ImportanceLevel
+from app.models.system import LlmUsageLog, MailDailyStat, ReportExport
+from app.models.user import PasswordResetToken, RefreshToken, User
 from app.schemas.client import DeptIn, MailAccessIn, SetupIn
 from app.services import notification_service as notif
 from app.services import profile_service
 from app.services.audit_service import audit
+
+
+def remove_client(db: Session, admin: User, client_id: int) -> None:
+    """Permanently remove a client and its tenant data, then record the action."""
+    client = db.get(Client, client_id)
+    if client is None:
+        raise HTTPException(404, "Client not found")
+
+    user_ids = list(
+        db.scalars(select(User.id).where(User.client_id == client_id))
+    )
+    profile_ids = list(
+        db.scalars(
+            select(ClassificationProfile.id).where(
+                ClassificationProfile.client_id == client_id
+            )
+        )
+    )
+    department_ids = list(
+        db.scalars(select(Department.id).where(Department.client_id == client_id))
+    )
+
+    # Remove records that point to client users or mail before their parents.
+    db.execute(
+        delete(EmailUserState).where(
+            EmailUserState.email_log_id.in_(
+                select(EmailLog.id).where(EmailLog.client_id == client_id)
+            )
+        )
+    )
+    db.execute(
+        delete(MailFeedback).where(MailFeedback.client_id == client_id)
+    )
+    db.execute(delete(AnalysisJob).where(AnalysisJob.client_id == client_id))
+    db.execute(delete(DeptHeadInvite).where(DeptHeadInvite.client_id == client_id))
+    db.execute(delete(AccessRequest).where(AccessRequest.client_id == client_id))
+    notification_conditions = [Notification.client_id == client_id]
+    export_conditions = [ReportExport.client_id == client_id]
+    if user_ids:
+        notification_conditions.append(Notification.user_id.in_(user_ids))
+        export_conditions.append(ReportExport.user_id.in_(user_ids))
+    db.execute(
+        delete(Notification).where(or_(*notification_conditions))
+    )
+    db.execute(delete(LlmUsageLog).where(LlmUsageLog.client_id == client_id))
+    db.execute(delete(MailDailyStat).where(MailDailyStat.client_id == client_id))
+    db.execute(
+        delete(ReportExport).where(or_(*export_conditions))
+    )
+    db.execute(delete(EmailLog).where(EmailLog.client_id == client_id))
+
+    if user_ids:
+        db.execute(
+            delete(PasswordResetToken).where(
+                PasswordResetToken.user_id.in_(user_ids)
+            )
+        )
+        db.execute(delete(RefreshToken).where(RefreshToken.user_id.in_(user_ids)))
+        db.execute(
+            delete(NotificationPrefs).where(NotificationPrefs.user_id.in_(user_ids))
+        )
+
+    if profile_ids:
+        db.execute(
+            delete(ImportanceLevel).where(ImportanceLevel.profile_id.in_(profile_ids))
+        )
+        db.execute(
+            delete(ClassificationProfile).where(
+                ClassificationProfile.id.in_(profile_ids)
+            )
+        )
+
+    # Client users reference departments; clear those links before deleting them.
+    if user_ids:
+        db.execute(delete(User).where(User.id.in_(user_ids)))
+    if department_ids:
+        db.execute(delete(Department).where(Department.id.in_(department_ids)))
+
+    company_name = client.company_name
+    db.delete(client)
+    db.commit()
+    audit(
+        db,
+        admin.id,
+        "client.remove",
+        client_id,
+        "client",
+        client_id,
+        old={"company_name": company_name},
+        new={"removed": True},
+    )
+
 
 def get_client(db: Session, user: User) -> Client:
     client = db.get(Client, user.client_id) if user.client_id else None

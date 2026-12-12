@@ -325,9 +325,41 @@ def build_analytics(
     tz = _tz(db, scope, client_id)
     _, _, d_from, d_to = parse_range(date_from, date_to, tz)
     depts = departments_for(db, scope, client_id)
+    filter_parts = []
+    resolved_client_id = client_id or scope.client_id
+    if resolved_client_id is not None:
+        client = db.get(Client, resolved_client_id)
+        client_label = client.company_name if client else f"#{resolved_client_id}"
+        filter_parts.append(f"Client: {client_label}")
+    if scope.is_dept_head:
+        selected_department = next(
+            (department for department in depts if department.id == scope.department_id),
+            None,
+        )
+        filter_parts.append(
+            f"Department: {selected_department.name if selected_department else 'assigned department'}"
+        )
+    elif department_id is not None:
+        selected_department = next(
+            (department for department in depts if department.id == department_id),
+            None,
+        )
+        department_name = (
+            "General"
+            if department_id == 0
+            else selected_department.name
+            if selected_department
+            else f"Department #{department_id}"
+        )
+        filter_parts.append(f"Department: {department_name}")
+    else:
+        filter_parts.append("All departments")
+    filters = "; ".join(filter_parts)
 
     return {
         "range": {"from": str(d_from), "to": str(d_to)},
+        "timezone": tz,
+        "filters": filters,
         "kpis": kpis(df),
         "by_department": by_department(
             df,

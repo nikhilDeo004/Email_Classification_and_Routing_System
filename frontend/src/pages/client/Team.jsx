@@ -5,14 +5,14 @@ import { useEffect, useState } from "react";
 import { clientApi, teamApi } from "@/api/endpoints";
 import { PageHeader } from "@/components/common/common";
 import { Button, Card, ErrorBox, Input, Spinner, Textarea } from "@/components/ui/ui";
-
-// One phrase per line (commas also separate phrases), as in the setup form.
-function splitPhrases(text) {
-  return text
-    .split(/[\n,]/)
-    .map((term) => term.trim())
-    .filter(Boolean);
-}
+import { emailValidationError } from "@/lib/emailValidation";
+import { nameValidationError } from "@/lib/nameValidation";
+import {
+  keepWithinRoutingKeywordLimit,
+  MAX_ROUTING_KEYWORDS,
+  routingKeywordCount,
+  splitRoutingKeywords,
+} from "@/lib/routingKeywords";
 
 export default function Team() {
   const queryClient = useQueryClient();
@@ -60,7 +60,7 @@ export default function Team() {
               ? department
               : {
                   ...department,
-                  routing_keywords: splitPhrases(routing_keywords_text),
+                  routing_keywords: splitRoutingKeywords(routing_keywords_text),
                 },
           ),
       ),
@@ -99,10 +99,7 @@ export default function Team() {
         name: form.departmentName.trim(),
         description: form.description.trim() || null,
         dept_mail: form.departmentMail.trim(),
-        routing_keywords: form.routingKeywords
-          .split(/[\n,]/)
-          .map((term) => term.trim())
-          .filter(Boolean),
+        routing_keywords: splitRoutingKeywords(form.routingKeywords),
         head_name: form.headName.trim() || null,
         head_email: form.headEmail.trim(),
       }),
@@ -166,13 +163,14 @@ export default function Team() {
   function submitInvite(event) {
     event.preventDefault();
 
-    if (!email.trim() || !departmentId) {
-      toast.error("Enter an email and choose a department");
+    const validationError = emailValidationError(email);
+    if (validationError || !departmentId) {
+      toast.error(validationError || "Choose a department");
       return;
     }
 
     inviteMutation.mutate({
-      email: email.trim(),
+      email: email.trim().toLowerCase(),
       department_id: Number(departmentId),
     });
   }
@@ -180,12 +178,22 @@ export default function Team() {
   function submitCreateAndInvite(event) {
     event.preventDefault();
 
-    if (
-      !newDepartmentName.trim() ||
-      !newDepartmentMail.trim() ||
-      !newHeadEmail.trim()
-    ) {
-      toast.error("Enter the department name, destination email, and head email");
+    const departmentNameError = nameValidationError(newDepartmentName, {
+      maxLength: 32,
+    });
+    const departmentMailError = emailValidationError(newDepartmentMail);
+    const headMailError = emailValidationError(newHeadEmail);
+    const headNameError = nameValidationError(newHeadName, {
+      required: false,
+      maxLength: 120,
+    });
+    if (departmentNameError || departmentMailError || headMailError || headNameError) {
+      toast.error(
+        departmentNameError ||
+          departmentMailError ||
+          headMailError ||
+          headNameError,
+      );
       return;
     }
 
@@ -232,6 +240,9 @@ export default function Team() {
             <Input
               label="Forwarding mailbox"
               type="email"
+              required
+              maxLength={250}
+              autoComplete="email"
               value={department.dept_mail}
               disabled={!department.active}
               onChange={(event) =>
@@ -243,23 +254,70 @@ export default function Team() {
                   ),
                 )
               }
+              error={
+                department.active && department.dept_mail
+                  ? emailValidationError(department.dept_mail)
+                  : undefined
+              }
             />
             <Textarea
-              label="Exact routing phrases (one per line)"
+              label={
+                <span className="flex items-center justify-between gap-3">
+                  <span>Exact routing phrases (one per line)</span>
+                  <span
+                    className={
+                      routingKeywordCount(
+                        department.routing_keywords_text ??
+                          (department.routing_keywords || []).join("\n"),
+                      ) >= MAX_ROUTING_KEYWORDS
+                        ? "shrink-0 text-xs font-medium text-red-500"
+                        : "shrink-0 text-xs text-muted"
+                    }
+                  >
+                    {routingKeywordCount(
+                      department.routing_keywords_text ??
+                        (department.routing_keywords || []).join("\n"),
+                    ) >= MAX_ROUTING_KEYWORDS
+                      ? "Limit reached"
+                      : `${routingKeywordCount(
+                          department.routing_keywords_text ??
+                            (department.routing_keywords || []).join("\n"),
+                        )}/${MAX_ROUTING_KEYWORDS}`}
+                  </span>
+                </span>
+              }
               value={
                 department.routing_keywords_text ??
                 (department.routing_keywords || []).join("\n")
               }
               disabled={!department.active}
-              onChange={(event) =>
+              onKeyDown={(event) => {
+                const currentText =
+                  department.routing_keywords_text ??
+                  (department.routing_keywords || []).join("\n");
+                if (
+                  routingKeywordCount(currentText) >= MAX_ROUTING_KEYWORDS &&
+                  (event.key === "Enter" || event.key === ",")
+                ) {
+                  event.preventDefault();
+                }
+              }}
+              onChange={(event) => {
+                const previousText =
+                  department.routing_keywords_text ??
+                  (department.routing_keywords || []).join("\n");
+                const nextText = keepWithinRoutingKeywordLimit(
+                  previousText,
+                  event.target.value,
+                );
                 setDepartmentDrafts((current) =>
                   current.map((item, itemIndex) =>
                     itemIndex === index
-                      ? { ...item, routing_keywords_text: event.target.value }
+                      ? { ...item, routing_keywords_text: nextText }
                       : item,
                   ),
-                )
-              }
+                );
+              }}
               rows={3}
               hint="Distinctive subject or body phrases. Unique matches route directly; overlaps go to review."
             />
@@ -289,7 +347,18 @@ export default function Team() {
             !departmentDrafts.some((department) => department.active) ||
             departmentsMutation.isPending
           }
-          onClick={() => departmentsMutation.mutate(departmentDrafts)}
+          onClick={() => {
+            const invalidDepartment = departmentDrafts.find(
+              (department) =>
+                department.active &&
+                emailValidationError(department.dept_mail),
+            );
+            if (invalidDepartment) {
+              toast.error(emailValidationError(invalidDepartment.dept_mail));
+              return;
+            }
+            departmentsMutation.mutate(departmentDrafts);
+          }}
         >
           Save routing mailboxes
         </Button>
@@ -303,9 +372,12 @@ export default function Team() {
           <Input
             label="Email address"
             type="email"
+            required
+            maxLength={250}
+            autoComplete="email"
             value={email}
             onChange={(event) => setEmail(event.target.value)}
-            required
+            error={email ? emailValidationError(email) : undefined}
           />
 
           <label className="flex flex-col gap-1 text-sm">
@@ -345,17 +417,31 @@ export default function Team() {
         <form onSubmit={submitCreateAndInvite} className="grid gap-4 sm:grid-cols-2">
           <Input
             label="Department name"
+            minLength={2}
+            maxLength={32}
             value={newDepartmentName}
             onChange={(event) => setNewDepartmentName(event.target.value)}
             required
+            error={
+              newDepartmentName
+                ? nameValidationError(newDepartmentName, { maxLength: 32 })
+                : undefined
+            }
           />
 
           <Input
             label="Department forwarding email"
             type="email"
+            required
+            maxLength={250}
+            autoComplete="email"
             value={newDepartmentMail}
             onChange={(event) => setNewDepartmentMail(event.target.value)}
-            required
+            error={
+              newDepartmentMail
+                ? emailValidationError(newDepartmentMail)
+                : undefined
+            }
           />
 
           <Input
@@ -365,25 +451,67 @@ export default function Team() {
           />
 
           <Textarea
-            label="Exact routing phrases (optional; one per line)"
+            label={
+              <span className="flex items-center justify-between gap-3">
+                <span>Exact routing phrases (optional; one per line)</span>
+                <span
+                  className={
+                    routingKeywordCount(newDepartmentKeywords) >=
+                    MAX_ROUTING_KEYWORDS
+                      ? "shrink-0 text-xs font-medium text-red-500"
+                      : "shrink-0 text-xs text-muted"
+                  }
+                >
+                  {routingKeywordCount(newDepartmentKeywords) >=
+                  MAX_ROUTING_KEYWORDS
+                    ? "Limit reached"
+                    : `${routingKeywordCount(newDepartmentKeywords)}/${MAX_ROUTING_KEYWORDS}`}
+                </span>
+              </span>
+            }
             value={newDepartmentKeywords}
-            onChange={(event) => setNewDepartmentKeywords(event.target.value)}
+            onKeyDown={(event) => {
+              if (
+                routingKeywordCount(newDepartmentKeywords) >=
+                  MAX_ROUTING_KEYWORDS &&
+                (event.key === "Enter" || event.key === ",")
+              ) {
+                event.preventDefault();
+              }
+            }}
+            onChange={(event) =>
+              setNewDepartmentKeywords((current) =>
+                keepWithinRoutingKeywordLimit(current, event.target.value),
+              )
+            }
             rows={3}
             hint="Distinctive phrases that clearly identify this department."
           />
 
           <Input
             label="Head’s name (optional)"
+            maxLength={120}
             value={newHeadName}
             onChange={(event) => setNewHeadName(event.target.value)}
+            error={
+              newHeadName
+                ? nameValidationError(newHeadName, {
+                    required: false,
+                    maxLength: 120,
+                  })
+                : undefined
+            }
           />
 
           <Input
             label="Head’s invitation email"
             type="email"
+            required
+            maxLength={250}
+            autoComplete="email"
             value={newHeadEmail}
             onChange={(event) => setNewHeadEmail(event.target.value)}
-            required
+            error={newHeadEmail ? emailValidationError(newHeadEmail) : undefined}
           />
 
           <div className="flex items-end">
