@@ -14,7 +14,7 @@ async function snap(element) {
 
 
 // Download the page or a chart as an image.
-export async function downloadPng(element, name = "report") {
+export async function downloadPng(element, name = "HopMail_Report") {
   const canvas = await snap(element);
 
   canvas.toBlob((blob) => {
@@ -24,7 +24,7 @@ export async function downloadPng(element, name = "report") {
 
 
 // Download the page or a chart as a one-page PDF.
-export async function downloadPagePdf(element, name = "report") {
+export async function downloadPagePdf(element, name = "HopMail_Report") {
   const canvas = await snap(element);
   const pdf = new jsPDF({
     orientation: canvas.width > canvas.height ? "l" : "p",
@@ -58,7 +58,7 @@ export async function downloadServer(
   reportFn,
   params,
   format,
-  name = "report",
+  name = "HopMail_Report",
 ) {
   const { data, headers } = await reportFn({ ...params, format });
   saveBlob(data, serverFileName(headers) || `${name}.${format}`);

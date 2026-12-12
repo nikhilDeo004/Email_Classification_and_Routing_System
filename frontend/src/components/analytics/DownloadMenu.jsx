@@ -28,7 +28,7 @@ export default function DownloadMenu({
   targetRef,
   formats = ["csv", "xlsx", "pdf"],
   heading = "Data report",
-  name = "report",
+  name = "HopMail_Report",
   note,
 }) {
   const [open, setOpen] = useState(false);
@@ -92,7 +92,7 @@ export default function DownloadMenu({
               <button
                 className={itemClass}
                 onClick={() =>
-                  run(() => downloadPng(targetRef.current))
+                  run(() => downloadPng(targetRef.current, name))
                 }
               >
                 Image (PNG)
@@ -100,7 +100,7 @@ export default function DownloadMenu({
               <button
                 className={itemClass}
                 onClick={() =>
-                  run(() => downloadPagePdf(targetRef.current))
+                  run(() => downloadPagePdf(targetRef.current, name))
                 }
               >
                 Page as PDF

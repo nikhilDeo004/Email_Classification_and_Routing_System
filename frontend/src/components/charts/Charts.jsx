@@ -173,6 +173,76 @@ export function SentimentTrend({ data }) {
 }
 
 
+export function VolumeTrend({ data }) {
+  if (!data?.length || !data.some((row) => row.count > 0)) {
+    return (
+      <p className="py-10 text-center text-sm text-muted">
+        No data in this range
+      </p>
+    );
+  }
+
+  return (
+    <ResponsiveContainer width="100%" height={240}>
+      <LineChart data={data}>
+        <CartesianGrid stroke={GRID} />
+        <XAxis dataKey="date" {...AXIS} />
+        <YAxis allowDecimals={false} {...AXIS} />
+        <Tooltip {...TIP} />
+        <Line
+          type="monotone"
+          dataKey="count"
+          name="Mails"
+          stroke="#a78bfa"
+          strokeWidth={2}
+          dot={{ r: 3 }}
+          activeDot={{ r: 5 }}
+        />
+      </LineChart>
+    </ResponsiveContainer>
+  );
+}
+
+
+export function SentimentByDepartment({ data }) {
+  if (!data?.length) {
+    return (
+      <p className="py-10 text-center text-sm text-muted">
+        No analysed mails yet
+      </p>
+    );
+  }
+
+  return (
+    <ResponsiveContainer width="100%" height={260}>
+      <BarChart data={data} margin={{ top: 8, right: 8, bottom: 12, left: 0 }}>
+        <CartesianGrid stroke={GRID} />
+        <XAxis
+          dataKey="department"
+          interval={0}
+          angle={-20}
+          textAnchor="end"
+          height={56}
+          {...AXIS}
+        />
+        <YAxis allowDecimals={false} {...AXIS} />
+        <Tooltip {...TIP} />
+        <Legend />
+        {["Positive", "Negative", "Neutral"].map((sentiment) => (
+          <Bar
+            key={sentiment}
+            dataKey={sentiment}
+            stackId="sentiment"
+            fill={SENTIMENT_HEX[sentiment]}
+            activeBar={gentleActiveBar}
+          />
+        ))}
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
+
+
 export function SimpleBars({
   data,
   x,

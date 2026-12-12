@@ -23,7 +23,6 @@ const makeSchema = (maxLevels) => z
     positive_desc: text,
     negative_desc: text,
     neutral_desc: text,
-    change_note: z.string().max(255).nullable().optional(),
     levels: z
       .array(
         z.object({
@@ -88,7 +87,6 @@ export default function ProfileForm({
   submitLabel = "Save",
   busy,
   readOnly,
-  showNote,
 }) {
   const [validationMessage, setValidationMessage] = useState("");
   const limitsQuery = useQuery({
@@ -317,12 +315,6 @@ export default function ProfileForm({
           )}
         </Card>
 
-        {showNote && (
-          <Input
-            label="What did you change? (optional)"
-            {...register("change_note")}
-          />
-        )}
       </fieldset>
 
       {validationMessage && !readOnly && (

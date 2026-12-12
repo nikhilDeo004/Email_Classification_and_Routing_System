@@ -81,9 +81,6 @@ export default function ClassificationProfile() {
   const [sampleBody, setSampleBody] = useState(SAMPLE_BODY);
   const [expectedDepartment, setExpectedDepartment] = useState("");
   const [sampleCaseId, setSampleCaseId] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
-  const [reanalysisJobId, setReanalysisJobId] = useState(null);
 
   const profileQuery = useQuery({
     queryKey: ["classification-profile"],
@@ -133,49 +130,10 @@ export default function ClassificationProfile() {
     onError: () => toast.error("Could not analyze the sample email"),
   });
 
-  const accuracyQuery = useQuery({
-    queryKey: ["department-accuracy"],
-    queryFn: async () => (await profileApi.departmentAccuracy()).data,
-  });
-
-  const calibrationMutation = useMutation({
-    mutationFn: () => profileApi.applyCalibration(),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["department-accuracy"] });
-      toast.success("Recommended department threshold applied");
-    },
-    onError: (error) => toast.error(error.response?.data?.detail || "Could not apply calibration"),
-  });
-
-  const reanalysisMutation = useMutation({
-    mutationFn: (body) => profileApi.reanalyze(body),
-    onSuccess: (response) => {
-      setReanalysisJobId(response.data.job_id);
-      toast.success("Reanalysis job queued");
-    },
-    onError: (error) => {
-      toast.error(
-        error.response?.data?.detail || "Could not queue reanalysis",
-      );
-    },
-  });
-
-  const reanalysisStatusQuery = useQuery({
-    queryKey: ["profile-reanalysis", reanalysisJobId],
-    queryFn: async () =>
-      (await profileApi.reanalysisStatus(reanalysisJobId)).data,
-    enabled: Boolean(reanalysisJobId),
-    refetchInterval: (query) => {
-      const status = query.state.data?.status;
-      return status === "Queued" || status === "Running" ? 2000 : false;
-    },
-  });
-
   const profile = profileQuery.data?.profile ?? profileQuery.data;
-  // Start each save with an empty "What did you change?" note; the memo keeps
-  // the same object so ProfileForm doesn't reset on every render.
+  // Keep the same defaults object so ProfileForm doesn't reset on every render.
   const formDefaults = useMemo(
-    () => (profile ? { ...profile, change_note: "" } : profile),
+    () => (profile ? profilePayload(profile) : profile),
     [profile],
   );
 
@@ -192,22 +150,7 @@ export default function ClassificationProfile() {
     });
   }
 
-  function submitReanalysis(event) {
-    event.preventDefault();
-
-    reanalysisMutation.mutate({
-      date_from: dateFrom || undefined,
-      date_to: dateTo || undefined,
-    });
-  }
-
   const result = testMutation.data?.data;
-  const job =
-    reanalysisStatusQuery.data || reanalysisMutation.data?.data || null;
-  const processed = (job?.done || 0) + (job?.failed || 0);
-  const progress = job?.total
-    ? Math.round((processed / job.total) * 100)
-    : 100;
 
   return (
     <div className="space-y-6">
@@ -217,14 +160,12 @@ export default function ClassificationProfile() {
       />
 
       <ErrorBox error={profileQuery.error || saveMutation.error} />
-      <ErrorBox error={accuracyQuery.error || calibrationMutation.error} />
 
       <ProfileForm
         defaultValues={formDefaults}
         onSubmit={(values) => saveMutation.mutate(values)}
         submitLabel="Save profile"
         busy={saveMutation.isPending}
-        showNote
       />
 
       <Card className="space-y-3">
@@ -399,153 +340,6 @@ export default function ClassificationProfile() {
                 </p>
               )}
             </div>
-          </div>
-        )}
-      </Card>
-
-      <Card className="space-y-4">
-        <div>
-          <h2 className="font-medium">Department accuracy and calibration</h2>
-          <p className="mt-1 text-sm text-muted">
-            Based only on department decisions a person corrected or explicitly confirmed. This is a reviewed sample, not measured accuracy for every incoming email.
-          </p>
-        </div>
-        {accuracyQuery.isLoading ? (
-          <Spinner />
-        ) : accuracyQuery.data ? (
-          <>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-md border border-border p-3">
-                <p className="text-sm text-muted">Reviewed examples</p>
-                <p className="mt-1 text-xl font-semibold">{accuracyQuery.data.reviewed_sample_count}</p>
-              </div>
-              <div className="rounded-md border border-border p-3">
-                <p className="text-sm text-muted">Reviewed sample accuracy</p>
-                <p className="mt-1 text-xl font-semibold">
-                  {accuracyQuery.data.reviewed_sample_accuracy == null
-                    ? "—"
-                    : `${Math.round(accuracyQuery.data.reviewed_sample_accuracy * 100)}%`}
-                </p>
-              </div>
-              <div className="rounded-md border border-border p-3">
-                <p className="text-sm text-muted">Current threshold</p>
-                <p className="mt-1 text-xl font-semibold">
-                  {Math.round((accuracyQuery.data.current_threshold || 0) * 100)}%
-                </p>
-              </div>
-            </div>
-
-            {Object.keys(accuracyQuery.data.by_department || {}).length > 0 && (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead><tr className="border-b border-border text-muted"><th className="py-2">Reviewed label</th><th>Examples</th><th>Correct</th><th>Corrections</th><th>Accuracy</th></tr></thead>
-                  <tbody>
-                    {Object.entries(accuracyQuery.data.by_department).map(([name, item]) => (
-                      <tr key={name} className="border-b border-border">
-                        <td className="py-2">{name}</td><td>{item.reviewed}</td><td>{item.correct}</td><td>{item.corrections}</td><td>{Math.round(item.accuracy * 100)}%</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            {accuracyQuery.data.recommendation ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border p-3">
-                <p className="text-sm">
-                  Suggested threshold: <b>{Math.round(accuracyQuery.data.recommendation.threshold * 100)}%</b>
-                  {" · "}{Math.round(accuracyQuery.data.recommendation.measured_precision * 100)}% precision on {accuracyQuery.data.recommendation.reviewed_at_or_above} reviewed examples
-                </p>
-                <Button type="button" loading={calibrationMutation.isPending} onClick={() => calibrationMutation.mutate()}>
-                  Apply suggestion
-                </Button>
-              </div>
-            ) : (
-              <p className="text-sm text-muted">
-                {accuracyQuery.data.recommendation_status === "need_more_reviewed_examples"
-                  ? "At least 10 reviewed examples are needed before recommending a threshold. Confirm correct decisions and correct mistakes from the mail details."
-                  : "No threshold met the 90% target on at least 10 reviewed examples. Keep collecting confirmations and corrections."}
-              </p>
-            )}
-
-            {accuracyQuery.data.monthly_trend?.length > 0 && (
-              <div className="space-y-2 border-t border-border pt-3">
-                <h3 className="text-sm font-medium">Monthly review and routing outcomes</h3>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead><tr className="border-b border-border text-muted"><th className="py-2">Month</th><th>Reviewed</th><th>Accuracy</th><th>Corrections</th><th>Routing outcomes</th></tr></thead>
-                    <tbody>
-                      {accuracyQuery.data.monthly_trend.map((month) => {
-                        const outcomeCounts = Object.entries(month.departments || {}).map(([name, item]) =>
-                          `${name}: ${item.sent} sent, ${item.general} general, ${item.failed} failed, ${item.avg_confidence == null ? "—" : `${Math.round(item.avg_confidence * 100)}% avg. confidence`}`,
-                        );
-                        return (
-                          <tr key={month.month} className="border-b border-border align-top">
-                            <td className="py-2">{month.month}</td>
-                            <td>{month.reviewed}</td>
-                            <td>{month.reviewed_accuracy == null ? "—" : `${Math.round(month.reviewed_accuracy * 100)}%`}</td>
-                            <td>{month.corrections}</td>
-                            <td className="py-2 text-xs text-muted">{outcomeCounts.length ? outcomeCounts.join(" · ") : "No mail"}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </>
-        ) : null}
-      </Card>
-
-      <Card className="space-y-4">
-        <div>
-          <h2 className="font-medium">Reanalyze saved mail</h2>
-          <p className="mt-1 text-sm text-muted">
-            Reclassify saved Gmail messages using the current profile. Leave
-            the dates blank to include all saved Gmail messages. Messages will
-            not be forwarded again.
-          </p>
-        </div>
-
-        <ErrorBox
-          error={reanalysisMutation.error || reanalysisStatusQuery.error}
-        />
-
-        <form onSubmit={submitReanalysis} className="grid gap-4 sm:grid-cols-3">
-          <Input
-            label="From date (optional)"
-            type="date"
-            value={dateFrom}
-            onChange={(event) => setDateFrom(event.target.value)}
-          />
-
-          <Input
-            label="To date (optional)"
-            type="date"
-            value={dateTo}
-            onChange={(event) => setDateTo(event.target.value)}
-          />
-
-          <div className="flex items-end">
-            <Button
-              type="submit"
-              loading={reanalysisMutation.isPending}
-            >
-              Start reanalysis
-            </Button>
-          </div>
-        </form>
-
-        {job && (
-          <div className="space-y-2 rounded-md border border-border p-3">
-            <p className="font-medium">
-              Job #{job.job_id} · {job.status}
-            </p>
-            <p className="text-sm text-muted">
-              Processed {processed} of {job.total} · Failed {job.failed}
-            </p>
-            <progress className="w-full" value={progress} max="100" />
           </div>
         )}
       </Card>

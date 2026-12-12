@@ -119,7 +119,7 @@ def make_report(
     elif fmt == "xlsx":
         data = rs.to_xlsx(df, subtitle)
     else:
-        data = rs.to_pdf(df, "HopMail report", subtitle)
+        data = rs.to_pdf(df, "HopMail Analytics Report", subtitle)
 
     db.add(
         ReportExport(
@@ -137,4 +137,8 @@ def make_report(
     )
     db.commit()
 
-    return table_export.file_response(data, fmt, f"report_{d1}_{d2}")
+    return table_export.file_response(
+        data,
+        fmt,
+        f"HopMail_Analytics_Report_{d1}_to_{d2}",
+    )

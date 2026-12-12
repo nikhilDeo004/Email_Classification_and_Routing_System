@@ -3,10 +3,12 @@ import { useRef } from "react";
 
 import {
   ImportanceBars,
+  SentimentByDepartment,
   SentimentDonut,
   SentimentTrend,
   SimpleBars,
   StackedByDept,
+  VolumeTrend,
 } from "@/components/charts/Charts";
 import {
   DateRangeBar,
@@ -16,6 +18,45 @@ import {
 import { Card, ErrorBox, Spinner } from "@/components/ui/ui";
 import { useRange } from "@/hooks/useRange";
 import DownloadMenu from "./DownloadMenu";
+
+function trailingSentimentDays(data) {
+  const from = data?.range?.from;
+  const to = data?.range?.to;
+  if (!from || !to) return [];
+
+  const rangeStart = new Date(`${from}T00:00:00Z`);
+  const rangeEnd = new Date(`${to}T00:00:00Z`);
+  if (Number.isNaN(rangeStart.getTime()) || Number.isNaN(rangeEnd.getTime())) {
+    return [];
+  }
+
+  const trailingStart = new Date(rangeEnd);
+  trailingStart.setUTCDate(trailingStart.getUTCDate() - 4);
+  const firstDay = new Date(
+    Math.max(rangeStart.getTime(), trailingStart.getTime()),
+  );
+  if (firstDay > rangeEnd) return [];
+
+  const byDate = new Map(
+    (data.sentiment_trend || []).map((row) => [row.date, row]),
+  );
+  const days = [];
+  for (
+    const day = new Date(firstDay);
+    day <= rangeEnd;
+    day.setUTCDate(day.getUTCDate() + 1)
+  ) {
+    const date = day.toISOString().slice(0, 10);
+    const counts = byDate.get(date) || {};
+    days.push({
+      date,
+      Positive: counts.Positive || 0,
+      Negative: counts.Negative || 0,
+      Neutral: counts.Neutral || 0,
+    });
+  }
+  return days;
+}
 
 export default function AnalyticsView({
   title,
@@ -36,6 +77,10 @@ export default function AnalyticsView({
 
   const data = query.data;
   const kpis = data?.kpis;
+  const reportFrom = data?.range?.from || range.date_from;
+  const reportTo = data?.range?.to || range.date_to;
+  const reportName = `HopMail_Analytics_Report_${reportFrom}_to_${reportTo}`;
+  const recentSentimentTrend = trailingSentimentDays(data);
 
   return (
     <>
@@ -46,6 +91,7 @@ export default function AnalyticsView({
           targetRef={reportRef}
           reportFn={reportFn}
           params={params}
+          name={reportName}
         />
       </PageHeader>
 
@@ -78,12 +124,8 @@ export default function AnalyticsView({
               />
             </Card>
 
-            <Card title="Sentiment">
-              <SentimentDonut data={data.sentiment || {}} />
-            </Card>
-
-            <Card title="Sentiment over time">
-              <SentimentTrend data={data.sentiment_trend || []} />
+            <Card title="Mail volume by day">
+              <VolumeTrend data={data.volume?.by_day || []} />
             </Card>
 
             <Card title="Importance">
@@ -94,20 +136,17 @@ export default function AnalyticsView({
               <StackedByDept data={data.importance_by_department || []} />
             </Card>
 
-            <Card title="Mail volume by day">
-              <SimpleBars
-                data={data.volume?.by_day || []}
-                x="date"
-                y="count"
-              />
+            <Card title="Sentiment">
+              <SentimentDonut data={data.sentiment || {}} />
             </Card>
 
-            <Card title="Mail volume by hour">
-              <SimpleBars
-                data={data.volume?.by_hour || []}
-                x="hour"
-                y="count"
-                color="#a78bfa"
+            <Card title="Sentiment over time">
+              <SentimentTrend data={recentSentimentTrend} />
+            </Card>
+
+            <Card title="Sentiment by department">
+              <SentimentByDepartment
+                data={data.sentiment_by_department || []}
               />
             </Card>
 

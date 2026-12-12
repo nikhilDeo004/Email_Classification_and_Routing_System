@@ -239,26 +239,50 @@ def sentiment_trend(df: pd.DataFrame, tz: str) -> list[dict]:
     ]
 
 
-def volume(df: pd.DataFrame, tz: str) -> dict:
+def volume(
+    df: pd.DataFrame,
+    tz: str,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> dict:
     if df.empty:
         return {
-            "by_day": [],
-            "by_hour": [{"hour": hour, "count": 0} for hour in range(24)],
+            "by_day": (
+                [
+                    {
+                        "date": (date_from + timedelta(days=offset)).isoformat(),
+                        "count": 0,
+                    }
+                    for offset in range((date_to - date_from).days + 1)
+                ]
+                if date_from and date_to and date_to >= date_from
+                else []
+            ),
         }
 
     local = _local(df, tz)
-    by_day = local.dt.date.astype(str).value_counts().sort_index()
-    by_hour = local.dt.hour.value_counts()
+    daily_counts = local.dt.date.astype(str).value_counts()
+    if date_from and date_to and date_to >= date_from:
+        by_day = [
+            {
+                "date": (date_from + timedelta(days=offset)).isoformat(),
+                "count": int(
+                    daily_counts.get(
+                        (date_from + timedelta(days=offset)).isoformat(),
+                        0,
+                    )
+                ),
+            }
+            for offset in range((date_to - date_from).days + 1)
+        ]
+    else:
+        by_day = [
+            {"date": day, "count": int(count)}
+            for day, count in daily_counts.sort_index().items()
+        ]
 
     return {
-        "by_day": [
-            {"date": day, "count": int(count)}
-            for day, count in by_day.items()
-        ],
-        "by_hour": [
-            {"hour": hour, "count": int(by_hour.get(hour, 0))}
-            for hour in range(24)
-        ],
+        "by_day": by_day,
     }
 
 
@@ -281,6 +305,34 @@ def importance_by_department(df: pd.DataFrame) -> list[dict]:
             **{column: int(value) for column, value in row.items()},
         }
         for index, row in pivot.iterrows()
+    ]
+
+
+def sentiment_by_department(df: pd.DataFrame) -> list[dict]:
+    if df.empty:
+        return []
+
+    analyzed = df.dropna(subset=["sentiment"])
+    if analyzed.empty:
+        return []
+
+    pivot = analyzed.pivot_table(
+        index="department",
+        columns="sentiment",
+        values="id",
+        aggfunc="count",
+        fill_value=0,
+    )
+    for sentiment in SENTS:
+        if sentiment not in pivot.columns:
+            pivot[sentiment] = 0
+
+    return [
+        {
+            "department": department,
+            **{sentiment: int(row[sentiment]) for sentiment in SENTS},
+        }
+        for department, row in pivot.sort_index().iterrows()
     ]
 
 
@@ -369,7 +421,8 @@ def build_analytics(
         "sentiment": sentiment_counts(df),
         "importance": importance_counts(df),
         "sentiment_trend": sentiment_trend(df, tz),
-        "volume": volume(df, tz),
+        "sentiment_by_department": sentiment_by_department(df),
+        "volume": volume(df, tz, d_from, d_to),
         "importance_by_department": importance_by_department(df),
         "top_senders": top_senders(df),
     }
