@@ -3,9 +3,7 @@ import { Link } from "react-router-dom";
 
 import { adminApi } from "@/api/endpoints";
 import { PageHeader, StatCard } from "@/components/common/common";
-import { WatchButton } from "@/components/common/VideoPlayer";
 import { Card, ErrorBox, Spinner } from "@/components/ui/ui";
-import { VIDEOS } from "@/lib/videos";
 
 export default function AdminDashboard() {
   const dashboardQuery = useQuery({
@@ -92,34 +90,6 @@ export default function AdminDashboard() {
         )}
       </Card>
 
-      <Card className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="font-medium">How HopMail runs</h2>
-          <p className="mt-1 text-sm text-muted">
-            The five programs (website, API, worker, database, AI) and how a
-            mail moves between them.
-          </p>
-        </div>
-        <WatchButton video={VIDEOS.systemMap} label="System map" />
-      </Card>
-
-      <Card className="space-y-3">
-        <h2 className="font-medium">Administration</h2>
-        <div className="flex flex-wrap gap-4 text-sm">
-          <Link to="/admin/requests" className="text-brand hover:underline">
-            Requests
-          </Link>
-          <Link to="/admin/clients" className="text-brand hover:underline">
-            Clients
-          </Link>
-          <Link to="/admin/analytics" className="text-brand hover:underline">
-            Analytics
-          </Link>
-          <Link to="/admin/settings" className="text-brand hover:underline">
-            System settings
-          </Link>
-        </div>
-      </Card>
     </div>
   );
 }
