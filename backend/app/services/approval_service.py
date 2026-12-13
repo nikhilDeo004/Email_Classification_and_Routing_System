@@ -140,6 +140,8 @@ def set_client_access(
             409, "The client has not connected the mailbox yet"
         )
 
+
+
     old_status = client.status
     client.status = status
     db.commit()
@@ -153,4 +155,4 @@ def set_client_access(
         old={"status": old_status},
         new={"status": status},
     )
-    return {"status": status}
+    return {"status": status}
