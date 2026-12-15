@@ -1,4 +1,5 @@
 from datetime import date, datetime, time, timedelta, timezone
+import hashlib
 from urllib.parse import quote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -15,8 +16,16 @@ from app.models.user import User
 from app.schemas.mail import FeedbackIn, MailFilter, StateIn
 from app.services import stats_service
 from app.services.audit_service import audit
+from app.services.department_gmail import (
+    find_thread_id as find_department_gmail_thread_id,
+    move_message_to_inbox,
+)
 from app.worker.forwarder import forward_email
-from app.worker.mail_reader import GmailReaderError, fetch_message_by_id
+from app.worker.mail_reader import (
+    GmailReaderError,
+    _build_gmail_service,
+    fetch_message_by_id,
+)
 
 
 FINAL_SENT = func.coalesce(EmailLog.sentiment_override, EmailLog.sentiment)
@@ -287,12 +296,6 @@ def feedback(
         requested_id = None if body.department_id == 0 else body.department_id
         department_change = requested_id != log.department_id
         if department_change:
-            if log.forwarded_message_id or log.routing_status == "Sent":
-                raise HTTPException(
-                    409,
-                    "This mail was already forwarded; its destination cannot be changed here",
-                )
-
             if requested_id is not None:
                 requested_department = db.get(Department, requested_id)
                 if (
@@ -307,6 +310,37 @@ def feedback(
                         409,
                         "The original Gmail message is unavailable, so it cannot be routed",
                     )
+
+    if body.correction_keywords and (
+        not department_change or requested_department is None
+    ):
+        raise HTTPException(
+            422,
+            "Correction keywords can only be added while routing mail to a department",
+        )
+    if department_change and requested_department is not None:
+        # A General mail has no department label to learn from. Require the
+        # Client Head to supply the phrase that should help route similar mail.
+        if log.department_id is None and not body.correction_keywords:
+            raise HTTPException(
+                422,
+                "Add at least one keyword or phrase that identifies this department",
+            )
+
+        existing_keywords = list(requested_department.routing_keywords or [])
+        known_keywords = {str(value).strip().casefold() for value in existing_keywords}
+        appended_keywords = [
+            keyword
+            for keyword in body.correction_keywords
+            if keyword.casefold() not in known_keywords
+        ]
+        if len(existing_keywords) + len(appended_keywords) > 50:
+            raise HTTPException(
+                422,
+                "This department already has 50 routing keywords. Remove one before adding another.",
+            )
+        if appended_keywords:
+            requested_department.routing_keywords = existing_keywords + appended_keywords
 
     current_importance_id = (
         log.importance_override_id or log.importance_level_id
@@ -386,6 +420,11 @@ def feedback(
         )
         log.department_id = requested_department.id if requested_department else None
         log.dept_label = requested_department.name if requested_department else None
+        # A route correction starts a new delivery attempt, even if the old
+        # department already received a copy. Clear the active Gmail ID so the
+        # forwarder can send to the newly selected destination.
+        log.forwarded_message_id = None
+        log.forward_route_version = (log.forward_route_version or 0) + 1
         if requested_department is None:
             log.routing_status = "General"
             log.error_text = None
@@ -520,10 +559,49 @@ def gmail_link(
             )
 
         account = department.dept_mail
-        fragment = (
-            "#search/rfc822msgid%3A"
-            f"{quote(log.forwarded_message_id.strip('<>'), safe='')}"
+        # Gmail API message IDs belong to the sender's mailbox. The recipient
+        # has a different internal ID, so use the actual RFC Message-ID from
+        # the sent copy to find the delivered message in the recipient inbox.
+        source_id = log.gmail_message_id or log.message_id
+        digest = hashlib.sha256(f"{client.id}:{source_id}".encode("utf-8")).hexdigest()
+        forwarded_rfc_id = f"hopmail-{digest}@hopmail.local"
+        try:
+            sent_copy = (
+                _build_gmail_service(db, client)
+                .users()
+                .messages()
+                .get(
+                    userId="me",
+                    id=log.forwarded_message_id,
+                    format="metadata",
+                    metadataHeaders=["Message-ID"],
+                )
+                .execute()
+            )
+            headers = sent_copy.get("payload", {}).get("headers", [])
+            actual_id = next(
+                (
+                    header.get("value", "")
+                    for header in headers
+                    if header.get("name", "").casefold() == "message-id"
+                ),
+                "",
+            ).strip().strip("<>")
+            if actual_id:
+                forwarded_rfc_id = actual_id
+        except Exception:
+            # Preserve a usable link if the connected sender mailbox is
+            # temporarily unavailable. New forwards use this deterministic ID.
+            pass
+        recipient_gmail_thread_id = find_department_gmail_thread_id(
+            db,
+            user,
+            forwarded_rfc_id,
         )
+        if not recipient_gmail_thread_id:
+            raise HTTPException(404, "The forwarded message was not found in your connected Gmail account")
+        move_message_to_inbox(db, user, forwarded_rfc_id)
+        fragment = f"#all/{quote(recipient_gmail_thread_id, safe='')}"
 
     return {
         "url": (

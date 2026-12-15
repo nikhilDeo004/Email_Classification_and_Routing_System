@@ -50,6 +50,7 @@ def classify_with_ollama(
     subject: str | None = None,
     body: str | None = None,
     correction_examples: list[dict] | None = None,
+    sentiment_examples: list[dict] | None = None,
 ) -> dict:
     """Ask a local Ollama model to classify an email and validate its JSON result."""
     allowed_department_names = {item["name"].strip().casefold(): item["name"] for item in departments}
@@ -70,6 +71,7 @@ def classify_with_ollama(
             "combined_text": text,
         },
         "reviewed_client_examples": correction_examples or [],
+        "reviewed_sentiment_examples": sentiment_examples or [],
     }
 
     request_data = json.dumps(
@@ -80,6 +82,7 @@ def classify_with_ollama(
             "messages": build_messages(
                 task=task_data,
                 correction_examples=correction_examples,
+                sentiment_examples=sentiment_examples,
             ),
             "options": {"temperature": 0},
         }

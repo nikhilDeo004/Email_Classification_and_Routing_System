@@ -24,6 +24,9 @@ export const clientApi = {
   mailAccess: (body) => api.put("/clients/me/mail-access", body),
   googleStart: () => api.get("/oauth/google/start"),
   googleDisconnect: () => api.post("/oauth/google/disconnect"),
+  departmentGoogleStatus: () => api.get("/oauth/department/google/status"),
+  departmentGoogleStart: () => api.get("/oauth/department/google/start"),
+  departmentGoogleDisconnect: () => api.post("/oauth/department/google/disconnect"),
 };
 
 export const teamApi = {

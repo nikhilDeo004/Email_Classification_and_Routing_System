@@ -19,11 +19,25 @@ import {
   ErrorBox,
   Select,
   Spinner,
+  Textarea,
 } from "@/components/ui/ui";
 import { useAuth } from "@/context/AuthContext";
 import { fmtDateTime } from "@/lib/utils";
 
 import OpenInGmailButton from "./OpenInGmailButton";
+
+const parseCorrectionKeywords = (value) => {
+  const seen = new Set();
+  return value
+    .split(/[,;\n]+/)
+    .map((keyword) => keyword.trim())
+    .filter((keyword) => {
+      const key = keyword.toLocaleLowerCase();
+      if (!keyword || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+};
 
 export default function MailDrawer({ mailId, levels = [], departments = [], onClose }) {
   const { user } = useAuth();
@@ -38,6 +52,7 @@ export default function MailDrawer({ mailId, levels = [], departments = [], onCl
   const [sentiment, setSentiment] = useState("");
   const [importanceId, setImportanceId] = useState("");
   const [departmentId, setDepartmentId] = useState("0");
+  const [correctionKeywords, setCorrectionKeywords] = useState("");
   const mail = query.data;
 
   useEffect(() => {
@@ -45,6 +60,7 @@ export default function MailDrawer({ mailId, levels = [], departments = [], onCl
       setSentiment(mail.sentiment || "");
       setImportanceId(mail.importance?.id ? String(mail.importance.id) : "");
       setDepartmentId(String(mail.department?.id ?? 0));
+      setCorrectionKeywords("");
     }
   }, [mail]);
 
@@ -59,11 +75,30 @@ export default function MailDrawer({ mailId, levels = [], departments = [], onCl
 
   const isClientHead = user?.role === "ClientHead";
   const currentDepartmentId = mail?.department?.id ?? 0;
-  const canChangeDepartment = Boolean(
-    isClientHead && mail && !mail.forwarded && mail.routing_status !== "Sent",
-  );
+  const canChangeDepartment = Boolean(isClientHead && mail);
   const departmentChanged =
     canChangeDepartment && Number(departmentId) !== currentDepartmentId;
+  const needsRoutingKeywords = Boolean(
+    departmentChanged && currentDepartmentId === 0 && Number(departmentId) > 0,
+  );
+  const selectedDepartment = departments.find(
+    (department) => department.id === Number(departmentId),
+  );
+  const parsedCorrectionKeywords = parseCorrectionKeywords(correctionKeywords);
+  const existingKeywordSet = new Set(
+    (selectedDepartment?.routing_keywords || []).map((keyword) =>
+      keyword.trim().toLocaleLowerCase(),
+    ),
+  );
+  const newCorrectionKeywords = parsedCorrectionKeywords.filter(
+    (keyword) => !existingKeywordSet.has(keyword.toLocaleLowerCase()),
+  );
+  const keywordsReady =
+    !needsRoutingKeywords ||
+    (parsedCorrectionKeywords.length > 0 &&
+      (selectedDepartment?.routing_keywords?.length || 0) +
+        newCorrectionKeywords.length <=
+        50);
   const sentimentChanged = Boolean(
     sentiment && sentiment !== (mail?.sentiment || ""),
   );
@@ -77,7 +112,7 @@ export default function MailDrawer({ mailId, levels = [], departments = [], onCl
 
   const invalidateMailData = () =>
     Promise.all(
-      ["mails", "mail", "dashboard", "analytics"].map((key) =>
+      ["mails", "mail", "dashboard", "analytics", "client-me"].map((key) =>
         queryClient.invalidateQueries({ queryKey: [key] }),
       ),
     );
@@ -88,6 +123,9 @@ export default function MailDrawer({ mailId, levels = [], departments = [], onCl
       if (sentimentChanged) body.sentiment = sentiment;
       if (importanceChanged) body.importance_id = Number(importanceId);
       if (departmentChanged) body.department_id = Number(departmentId);
+      if (needsRoutingKeywords) {
+        body.correction_keywords = parsedCorrectionKeywords;
+      }
       return mailApi.feedback(mailId, body);
     },
     onSuccess: async (response) => {
@@ -96,6 +134,7 @@ export default function MailDrawer({ mailId, levels = [], departments = [], onCl
           ? "Department corrected and mail forwarded."
           : "Correction saved.",
       );
+      setCorrectionKeywords("");
       await invalidateMailData();
     },
     onError: async (error) => {
@@ -286,9 +325,31 @@ export default function MailDrawer({ mailId, levels = [], departments = [], onCl
                     </option>
                   ))}
                 </Select>
-                {!canChangeDepartment && (
+                {needsRoutingKeywords && (
+                  <div className="space-y-2 rounded-md border border-border bg-bg p-3">
+                    <p className="text-sm font-medium">
+                      What keyword was in this mail that HopMail failed to classify?
+                    </p>
+                    <p className="text-xs text-muted">
+                      Add one or more words or phrases. They will be appended to {selectedDepartment?.name || "this department"}'s routing keywords and used for future mail.
+                    </p>
+                    <Textarea
+                      label="Keywords or phrases"
+                      hint={`${(selectedDepartment?.routing_keywords?.length || 0) + newCorrectionKeywords.length}/50 keywords`}
+                      placeholder="For example: leave request, annual leave"
+                      value={correctionKeywords}
+                      onChange={(event) => setCorrectionKeywords(event.target.value)}
+                      error={
+                        !keywordsReady && parsedCorrectionKeywords.length > 0
+                          ? "This would exceed the 50 keyword limit for the department."
+                          : undefined
+                      }
+                    />
+                  </div>
+                )}
+                {mail.forwarded && departmentChanged && Number(departmentId) > 0 && (
                   <p className="text-xs text-muted">
-                    The destination is locked once forwarding has succeeded.
+                    This mail was already forwarded. Saving this change will send a new copy to the selected department.
                   </p>
                 )}
               </>
@@ -310,7 +371,7 @@ export default function MailDrawer({ mailId, levels = [], departments = [], onCl
               <Button
                 onClick={() => save.mutate()}
                 loading={save.isPending}
-                disabled={!hasChanges}
+                disabled={!hasChanges || !keywordsReady}
               >
                 Save correction
               </Button>

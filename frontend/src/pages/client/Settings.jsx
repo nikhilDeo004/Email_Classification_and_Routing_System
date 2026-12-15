@@ -44,6 +44,12 @@ export default function Settings() {
     refetchInterval: user?.role === "ClientHead" ? 15000 : false,
   });
 
+  const departmentGmailQuery = useQuery({
+    queryKey: ["department-gmail-status"],
+    queryFn: async () => (await clientApi.departmentGoogleStatus()).data,
+    enabled: user?.role === "DeptHead",
+  });
+
   useEffect(() => {
     if (prefsQuery.data) {
       setPreferences(preferenceObject(prefsQuery.data));
@@ -58,6 +64,7 @@ export default function Settings() {
       toast.success("Gmail connected successfully");
       setJustConnected(true);
       queryClient.invalidateQueries({ queryKey: ["client-me"] });
+      queryClient.invalidateQueries({ queryKey: ["department-gmail-status"] });
     } else {
       toast.error(
         "Google connection did not complete. Check the OAuth setup and try again.",
@@ -124,9 +131,31 @@ export default function Settings() {
     },
   });
 
+  const departmentConnectMutation = useMutation({
+    mutationFn: async () => (await clientApi.departmentGoogleStart()).data,
+    onSuccess: (data) => {
+      if (data.authorization_url) window.location.assign(data.authorization_url);
+      else toast.error("The server did not return a Google authorization URL");
+    },
+    onError: () => toast.error("Could not start Department Gmail connection"),
+  });
+
+  const departmentDisconnectMutation = useMutation({
+    mutationFn: async () => (await clientApi.departmentGoogleDisconnect()).data,
+    onSuccess: async (data) => {
+      await queryClient.invalidateQueries({ queryKey: ["department-gmail-status"] });
+      toast.success("Department Gmail disconnected from HopMail");
+      if (!data.google_access_revoked) {
+        toast("HopMail stopped using Gmail, but Google access could not be revoked automatically.", { duration: 7000 });
+      }
+    },
+    onError: (error) => toast.error(error.response?.data?.detail || "Could not disconnect Department Gmail"),
+  });
+
   if (
     prefsQuery.isLoading ||
-    (user?.role === "ClientHead" && clientQuery.isLoading)
+    (user?.role === "ClientHead" && clientQuery.isLoading) ||
+    (user?.role === "DeptHead" && departmentGmailQuery.isLoading)
   ) {
     return <Spinner />;
   }
@@ -166,10 +195,13 @@ export default function Settings() {
         error={
           prefsQuery.error ||
           clientQuery.error ||
+          departmentGmailQuery.error ||
           prefsMutation.error ||
           passwordMutation.error ||
           connectMutation.error ||
-          disconnectMutation.error
+          disconnectMutation.error ||
+          departmentConnectMutation.error ||
+          departmentDisconnectMutation.error
         }
       />
 
@@ -232,6 +264,40 @@ export default function Settings() {
                 loading={disconnectMutation.isPending}
                 disabled={connectMutation.isPending}
                 onClick={disconnectGmail}
+              >
+                Disconnect Gmail
+              </Button>
+            )}
+          </div>
+        </Card>
+      )}
+
+      {user?.role === "DeptHead" && (
+        <Card className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="font-medium">Department Gmail connection</h2>
+            <p className="text-sm text-muted">
+              {departmentGmailQuery.data?.can_manage_mail
+                ? "Connected. HopMail will move forwarded messages that Gmail puts in Spam into your Inbox."
+                : departmentGmailQuery.data?.connected
+                  ? "Reconnect Gmail to let HopMail move forwarded messages from Spam into your Inbox."
+                  : "Connect the Gmail account configured for your department. HopMail will use it to open forwarded messages directly and move them out of Spam when needed."}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              loading={departmentConnectMutation.isPending}
+              onClick={() => departmentConnectMutation.mutate()}
+            >
+              {departmentGmailQuery.data?.connected ? "Reconnect Gmail" : "Connect Department Gmail"}
+            </Button>
+            {departmentGmailQuery.data?.connected && (
+              <Button
+                type="button"
+                variant="outline"
+                loading={departmentDisconnectMutation.isPending}
+                onClick={() => departmentDisconnectMutation.mutate()}
               >
                 Disconnect Gmail
               </Button>

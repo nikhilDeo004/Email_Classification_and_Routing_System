@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import html
+import logging
 import mimetypes
 from email.message import EmailMessage
 from pathlib import PurePath
@@ -9,12 +10,16 @@ from sqlalchemy.orm import Session
 
 from app.models.client import Client, Department
 from app.models.mail import EmailLog
+from app.models.user import User
 from app.services import brand
+from app.services.department_gmail import move_message_to_inbox
 from app.worker.cleaner import clean_email_text
 from app.worker.mail_reader import GmailMessage, _build_gmail_service
+from app.worker.notify import create_mail_notifications
 
 
 MAX_ATTACHMENT_BYTES = 18 * 1024 * 1024
+logger = logging.getLogger(__name__)
 
 
 def _decode_gmail_data(data: str) -> bytes:
@@ -84,7 +89,11 @@ def _load_attachments(service, message_id: str) -> list[tuple[bytes, str, str]]:
 
 def _forward_digest(client: Client, email_log: EmailLog) -> str:
     source_id = email_log.gmail_message_id or email_log.message_id
-    return hashlib.sha256(f"{client.id}:{source_id}".encode("utf-8")).hexdigest()
+    route_version = getattr(email_log, "forward_route_version", 0) or 0
+    digest_input = f"{client.id}:{source_id}"
+    if route_version:
+        digest_input += f":route:{route_version}"
+    return hashlib.sha256(digest_input.encode("utf-8")).hexdigest()
 
 
 def _forward_message_id(client: Client, email_log: EmailLog) -> str:
@@ -158,6 +167,7 @@ def forward_email(
         email_log.forwarded_message_id = existing_gmail_id
         email_log.routing_status = "Sent"
         email_log.error_text = None
+        create_mail_notifications(db, email_log)
         return False
 
     outgoing = EmailMessage()
@@ -165,17 +175,17 @@ def forward_email(
     outgoing["Subject"] = f"Fwd: {email_log.subject or '(no subject)'}"
     outgoing["Message-ID"] = stable_message_id
     intro = (
-        f"HopMail forwarded this message to the {department.name} department.\n\n"
-        f"From: {email_log.sender or 'Unknown sender'}\n"
-        f"Subject: {email_log.subject or '(no subject)'}\n\n"
-        "--- Original message ---\n"
+        f"HopMail forwarded this message to the {department.name} department.\r\n\r\n"
+        f"From: {email_log.sender or 'Unknown sender'}\r\n"
+        f"Subject: {email_log.subject or '(no subject)'}\r\n\r\n"
+        "--- Original message ---\r\n"
     )
     body_text = message.body_text or ""
     footer_text = (
-        f"\n\n--\nForwarded by HopMail to the {department.name} department.\n"
+        f"\r\n\r\n--\r\nForwarded by HopMail to the {department.name} department.\r\n"
     )
     footer_html = brand.forward_footer_html(department.name)
-    intro_html = html.escape(intro).replace("\n", "<br>\n")
+    intro_html = html.escape(intro).replace("\r\n", "<br>\r\n")
 
     if getattr(message, "body_is_html", False) and body_text.strip():
         # HTML-only mail: send readable text plus the original HTML, so the
@@ -185,7 +195,7 @@ def forward_email(
             intro + (readable or "(No readable message body)") + footer_text
         )
         outgoing.add_alternative(
-            f"<div>{intro_html}</div>\n{body_text}\n{footer_html}",
+            f"<div>{intro_html}</div>\r\n{body_text}\r\n{footer_html}",
             subtype="html",
         )
     else:
@@ -193,9 +203,9 @@ def forward_email(
         outgoing.set_content(intro + plain_body + footer_text)
         # An HTML copy of the same text, so the footer can show the HopMail logo.
         outgoing.add_alternative(
-            f"<div>{intro_html}</div>\n"
+            f"<div>{intro_html}</div>\r\n"
             '<div style="white-space:pre-wrap;font-family:inherit">'
-            f"{html.escape(plain_body)}</div>\n{footer_html}",
+            f"{html.escape(plain_body)}</div>\r\n{footer_html}",
             subtype="html",
         )
     brand.attach_logo(outgoing)
@@ -227,4 +237,39 @@ def forward_email(
     email_log.forwarded_message_id = forwarded_id
     email_log.routing_status = "Sent"
     email_log.error_text = None
-    return True
+    create_mail_notifications(db, email_log)
+    department_head = (
+        db.get(User, department.head_user_id) if department.head_user_id else None
+    )
+    if department_head and department_head.gmail_token_enc:
+        try:
+            sent_copy = (
+                service.users()
+                .messages()
+                .get(
+                    userId="me",
+                    id=forwarded_id,
+                    format="metadata",
+                    metadataHeaders=["Message-ID"],
+                )
+                .execute()
+            )
+            headers = sent_copy.get("payload", {}).get("headers", [])
+            rfc_message_id = next(
+                (
+                    header.get("value", "")
+                    for header in headers
+                    if header.get("name", "").casefold() == "message-id"
+                ),
+                "",
+            ).strip().strip("<>")
+            if rfc_message_id:
+                move_message_to_inbox(db, department_head, rfc_message_id)
+        except Exception as exc:
+            logger.warning(
+                "Could not move forwarded mail to the department inbox "
+                "(email_log_id=%s, error=%s)",
+                email_log.id,
+                type(exc).__name__,
+            )
+    return True

@@ -45,6 +45,34 @@ def _reviewed_examples(db: Session, client_id: int, departments: list[Department
     return examples
 
 
+def _reviewed_sentiment_examples(db: Session, client_id: int) -> list[dict]:
+    """Use recent human sentiment corrections as subject-only examples."""
+    allowed = {"positive", "negative", "neutral"}
+    rows = db.scalars(
+        select(MailFeedback)
+        .where(
+            MailFeedback.client_id == client_id,
+            MailFeedback.field == "sentiment",
+            MailFeedback.new_value.is_not(None),
+        )
+        .order_by(MailFeedback.created_at.desc(), MailFeedback.id.desc())
+        .limit(100)
+    )
+    examples = []
+    seen = set()
+    for row in rows:
+        if row.email_log_id in seen:
+            continue
+        seen.add(row.email_log_id)
+        subject = (row.subject_snapshot or "").strip()
+        sentiment = (row.new_value or "").strip().casefold()
+        if subject and sentiment in allowed:
+            examples.append({"subject": subject[:255], "sentiment": sentiment.title()})
+        if len(examples) >= 8:
+            break
+    return examples
+
+
 def classify_department_decision(
     db: Session,
     client: Client,
@@ -103,6 +131,7 @@ def classify_department_decision(
                     "description": item.description,
                 } for item in profile.levels],
                 correction_examples=_reviewed_examples(db, client.id, departments),
+                sentiment_examples=_reviewed_sentiment_examples(db, client.id),
             )
         except Exception:
             llm_status = "error"

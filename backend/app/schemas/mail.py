@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class MailFilter(BaseModel):
@@ -39,6 +39,22 @@ class FeedbackIn(BaseModel):
     sentiment: Literal["Positive", "Negative", "Neutral"] | None = None
     importance_id: int | None = Field(default=None, ge=1)
     department_id: int | None = Field(default=None, ge=0)  # 0 = General
+    correction_keywords: list[str] = Field(default_factory=list, max_length=50)
+
+    @field_validator("correction_keywords")
+    @classmethod
+    def normalize_correction_keywords(cls, values: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for value in values:
+            keyword = value.strip()
+            key = keyword.casefold()
+            if keyword and key not in seen:
+                if len(keyword) > 80:
+                    raise ValueError("Keywords must be 80 characters or fewer")
+                cleaned.append(keyword)
+                seen.add(key)
+        return cleaned
 
 
 class StateIn(BaseModel):

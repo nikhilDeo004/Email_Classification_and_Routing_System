@@ -40,6 +40,7 @@ class EmailLog(Base):
     gmail_message_id: Mapped[str | None] = mapped_column(String(40))
     gmail_thread_id: Mapped[str | None] = mapped_column(String(40))
     forwarded_message_id: Mapped[str | None] = mapped_column(String(255))
+    forward_route_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     subject: Mapped[str | None] = mapped_column(String(255))
     sender: Mapped[str | None] = mapped_column(String(250))
     sender_name: Mapped[str | None] = mapped_column(String(150))

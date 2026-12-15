@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.deps import require_role
 from app.db.session import get_db
-from app.models.client import AccessRequest, Client
+from app.models.client import AccessRequest, Client, Department
 from app.models.user import User
 
 import json
@@ -54,6 +54,13 @@ def _frontend_result(result: str, client: Client | None = None, db: Session | No
         page = "/status" if submitted else "/client/setup"
     return RedirectResponse(
         f"{settings.FRONTEND_URL}{page}?gmail={result}",
+        status_code=303,
+    )
+
+
+def _department_frontend_result(result: str):
+    return RedirectResponse(
+        f"{settings.FRONTEND_URL}/department/settings?gmail={result}",
         status_code=303,
     )
 
@@ -114,14 +121,24 @@ def google_callback(
     error: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ):
-    if error or not code or not state:
+    if not state:
         return _frontend_result("error")
 
     try:
         state_data = _state_serializer().loads(state, max_age=600)
         user_id = int(state_data["user_id"])
-        client_id = int(state_data["client_id"])
     except (BadSignature, SignatureExpired, KeyError, TypeError, ValueError):
+        return _frontend_result("error")
+
+    if state_data.get("department_gmail") is True:
+        if error or not code:
+            return _department_frontend_result("error")
+        return _department_google_callback(user_id, code, db)
+    if error or not code:
+        return _frontend_result("error")
+    try:
+        client_id = int(state_data["client_id"])
+    except (KeyError, TypeError, ValueError):
         return _frontend_result("error")
 
     client = db.get(Client, client_id)
@@ -197,6 +214,66 @@ def google_callback(
 
     return _frontend_result("connected", client, db)
 
+
+def _department_google_callback(user_id: int, code: str, db: Session):
+    user = db.get(User, user_id)
+    department = db.get(Department, user.department_id) if user and user.department_id else None
+    if (
+        user is None
+        or not user.is_active
+        or not user.is_verified
+        or user.role != "DeptHead"
+        or department is None
+        or department.head_user_id != user.id
+    ):
+        return _department_frontend_result("error")
+    try:
+        token_response = requests.post(
+            GOOGLE_TOKEN_URL,
+            data={
+                "code": code,
+                "client_id": settings.GOOGLE_CLIENT_ID,
+                "client_secret": settings.GOOGLE_CLIENT_SECRET,
+                "redirect_uri": settings.GOOGLE_REDIRECT_URI,
+                "grant_type": "authorization_code",
+            },
+            timeout=20,
+        )
+        token_response.raise_for_status()
+        credentials = token_response.json()
+        if not credentials.get("access_token"):
+            return _department_frontend_result("error")
+        if not credentials.get("refresh_token") and user.gmail_token_enc:
+            try:
+                previous = json.loads(
+                    _fernet().decrypt(user.gmail_token_enc.encode()).decode()
+                )
+                credentials["refresh_token"] = previous.get("refresh_token")
+            except (InvalidToken, UnicodeDecodeError, ValueError, HTTPException):
+                pass
+        identity_response = requests.get(
+            "https://www.googleapis.com/oauth2/v2/userinfo",
+            headers={"Authorization": f"Bearer {credentials['access_token']}"},
+            timeout=10,
+        )
+        identity_response.raise_for_status()
+        identity = identity_response.json()
+        google_email = identity.get("email", "").strip().casefold()
+    except (requests.RequestException, ValueError):
+        return _department_frontend_result("error")
+
+    if (
+        not credentials.get("refresh_token")
+        or identity.get("verified_email") is not True
+        or google_email != department.dept_mail.strip().casefold()
+        or "https://www.googleapis.com/auth/gmail.modify"
+        not in credentials.get("scope", "").split()
+    ):
+        return _department_frontend_result("error")
+    user.gmail_token_enc = _fernet().encrypt(json.dumps(credentials).encode()).decode()
+    db.commit()
+    return _department_frontend_result("connected")
+
 @router.post("/google/disconnect")
 def google_disconnect(
     user: User = Depends(require_role("ClientHead")),
@@ -268,3 +345,79 @@ def google_disconnect(
         "connected": False,
         "google_access_revoked": google_revoked,
     }
+
+
+@router.get("/department/google/status")
+def department_google_status(
+    user: User = Depends(require_role("DeptHead")),
+):
+    can_manage_mail = False
+    if user.gmail_token_enc:
+        try:
+            credentials = json.loads(
+                _fernet().decrypt(user.gmail_token_enc.encode()).decode()
+            )
+            can_manage_mail = (
+                "https://www.googleapis.com/auth/gmail.modify"
+                in credentials.get("scope", "").split()
+            )
+        except (InvalidToken, UnicodeDecodeError, ValueError, HTTPException):
+            pass
+    return {
+        "connected": bool(user.gmail_token_enc),
+        "can_manage_mail": can_manage_mail,
+    }
+
+
+@router.get("/department/google/start")
+def department_google_start(
+    user: User = Depends(require_role("DeptHead")),
+    db: Session = Depends(get_db),
+):
+    if not settings.GOOGLE_CLIENT_ID or not settings.GOOGLE_CLIENT_SECRET:
+        raise HTTPException(status_code=503, detail="Google OAuth credentials are not configured")
+    department = db.get(Department, user.department_id) if user.department_id else None
+    if department is None or department.head_user_id != user.id:
+        raise HTTPException(status_code=403, detail="Department access is not active")
+    state = _state_serializer().dumps({"user_id": user.id, "department_gmail": True})
+    params = {
+        "client_id": settings.GOOGLE_CLIENT_ID,
+        "redirect_uri": settings.GOOGLE_REDIRECT_URI,
+        "response_type": "code",
+        "scope": "openid email https://www.googleapis.com/auth/gmail.modify",
+        "access_type": "offline",
+        "prompt": "consent",
+        "include_granted_scopes": "true",
+        "state": state,
+    }
+    return {"authorization_url": f"{GOOGLE_AUTHORIZE_URL}?{urlencode(params)}"}
+
+
+@router.post("/department/google/disconnect")
+def department_google_disconnect(
+    user: User = Depends(require_role("DeptHead")),
+    db: Session = Depends(get_db),
+):
+    if not user.gmail_token_enc:
+        raise HTTPException(status_code=409, detail="Department Gmail is not connected")
+    credentials = {}
+    try:
+        credentials = json.loads(_fernet().decrypt(user.gmail_token_enc.encode()).decode())
+    except (InvalidToken, UnicodeDecodeError, ValueError, HTTPException):
+        pass
+    token = credentials.get("refresh_token") or credentials.get("access_token")
+    user.gmail_token_enc = None
+    db.commit()
+    revoked = False
+    if token:
+        try:
+            response = requests.post(
+                "https://oauth2.googleapis.com/revoke",
+                params={"token": token},
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                timeout=10,
+            )
+            revoked = response.status_code == 200
+        except requests.RequestException:
+            pass
+    return {"connected": False, "google_access_revoked": revoked}

@@ -25,7 +25,12 @@ DEPARTMENT_ANALYSIS_PROMPTS = [
 ]
 
 
-def build_messages(*, task: dict, correction_examples: list[dict] | None = None) -> list[dict]:
+def build_messages(
+    *,
+    task: dict,
+    correction_examples: list[dict] | None = None,
+    sentiment_examples: list[dict] | None = None,
+) -> list[dict]:
     """Build repeatable classification guidance plus client-specific examples."""
     messages = [{"role": "system", "content": SYSTEM_INSTRUCTIONS}]
     for example in (correction_examples or [])[:8]:
@@ -37,6 +42,18 @@ def build_messages(*, task: dict, correction_examples: list[dict] | None = None)
             }, ensure_ascii=False),
         })
         messages.append({"role": "assistant", "content": json.dumps({"department": example.get("department")})})
+    for example in (sentiment_examples or [])[:8]:
+        messages.append({
+            "role": "user",
+            "content": json.dumps({
+                "previously_reviewed_sentiment_example": example,
+                "instruction": "Use this human-reviewed example as guidance for sentiment; classify the next email independently.",
+            }, ensure_ascii=False),
+        })
+        messages.append({
+            "role": "assistant",
+            "content": json.dumps({"sentiment": example.get("sentiment")}),
+        })
     final_task = {**task, "department_analysis_prompts": DEPARTMENT_ANALYSIS_PROMPTS}
     messages.append({"role": "user", "content": json.dumps(final_task, ensure_ascii=False)})
     return messages

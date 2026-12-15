@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, SmallInteger, String
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, SmallInteger, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.constants import ROLES
@@ -18,6 +18,7 @@ class User(Base):
     role: Mapped[str] = mapped_column(Enum(*ROLES, name="user_role"))
     client_id: Mapped[int | None] = mapped_column(ForeignKey("clients.id"), index=True)
     department_id: Mapped[int | None] = mapped_column(ForeignKey("departments.id"), index=True)
+    gmail_token_enc: Mapped[str | None] = mapped_column(Text)
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     theme_preference: Mapped[str] = mapped_column(String(12), default="company")
