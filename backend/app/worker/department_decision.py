@@ -73,6 +73,35 @@ def _reviewed_sentiment_examples(db: Session, client_id: int) -> list[dict]:
     return examples
 
 
+def _reviewed_importance_examples(db: Session, client_id: int, levels) -> list[dict]:
+    """Use recent human importance corrections that still match this profile."""
+    names = {item.name.casefold(): item.name for item in levels}
+    rows = db.scalars(
+        select(MailFeedback)
+        .where(
+            MailFeedback.client_id == client_id,
+            MailFeedback.field == "importance",
+            MailFeedback.new_value.is_not(None),
+        )
+        .order_by(MailFeedback.created_at.desc(), MailFeedback.id.desc())
+        .limit(100)
+    )
+    examples = []
+    seen = set()
+    for row in rows:
+        if row.email_log_id in seen:
+            continue
+        seen.add(row.email_log_id)
+        subject = (row.subject_snapshot or "").strip()
+        raw_name = (row.new_value or "").strip()
+        name = names.get(raw_name.casefold())
+        if subject and name:
+            examples.append({"subject": subject[:255], "importance": name})
+        if len(examples) >= 8:
+            break
+    return examples
+
+
 def classify_department_decision(
     db: Session,
     client: Client,
@@ -132,6 +161,11 @@ def classify_department_decision(
                 } for item in profile.levels],
                 correction_examples=_reviewed_examples(db, client.id, departments),
                 sentiment_examples=_reviewed_sentiment_examples(db, client.id),
+                importance_examples=_reviewed_importance_examples(
+                    db,
+                    client.id,
+                    profile.levels,
+                ),
             )
         except Exception:
             llm_status = "error"

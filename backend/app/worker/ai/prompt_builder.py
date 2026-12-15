@@ -30,6 +30,7 @@ def build_messages(
     task: dict,
     correction_examples: list[dict] | None = None,
     sentiment_examples: list[dict] | None = None,
+    importance_examples: list[dict] | None = None,
 ) -> list[dict]:
     """Build repeatable classification guidance plus client-specific examples."""
     messages = [{"role": "system", "content": SYSTEM_INSTRUCTIONS}]
@@ -53,6 +54,18 @@ def build_messages(
         messages.append({
             "role": "assistant",
             "content": json.dumps({"sentiment": example.get("sentiment")}),
+        })
+    for example in (importance_examples or [])[:8]:
+        messages.append({
+            "role": "user",
+            "content": json.dumps({
+                "previously_reviewed_importance_example": example,
+                "instruction": "Use this human-reviewed example as guidance for importance; classify the next email independently.",
+            }, ensure_ascii=False),
+        })
+        messages.append({
+            "role": "assistant",
+            "content": json.dumps({"importance": example.get("importance")}),
         })
     final_task = {**task, "department_analysis_prompts": DEPARTMENT_ANALYSIS_PROMPTS}
     messages.append({"role": "user", "content": json.dumps(final_task, ensure_ascii=False)})
