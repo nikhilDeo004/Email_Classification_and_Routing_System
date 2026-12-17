@@ -23,6 +23,8 @@ cd backend; .\venv\Scripts\Activate.ps1
 python -m app.worker.main
 ```
 
+
+
 **4. Web app** (terminal 3)
 ```powershell
 cd frontend
