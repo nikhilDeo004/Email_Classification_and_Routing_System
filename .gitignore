@@ -21,5 +21,4 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 # data
-mysql_data/
 *.log
